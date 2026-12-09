@@ -1,0 +1,338 @@
+const uuid =
+  /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+const reply = (body, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+function fail(code, status = 400) {
+  throw Object.assign(new Error(code), { status });
+}
+function string(value, limit, required = false) {
+  if (
+    typeof value !== "string" ||
+    value.trim().length > limit ||
+    (required && !value.trim())
+  )
+    fail("invalid_event");
+  return value.trim();
+}
+function validate(v) {
+  const g = {};
+  const visibility = v.visibility === undefined ? "unlisted" : v.visibility;
+  if (!["public", "unlisted"].includes(visibility)) fail("invalid_event");
+  for (const [key, limit, required] of [
+    ["station", 80, true],
+    ["venue", 80, false],
+    ["court", 30, false],
+    ["meeting", 160, false],
+    ["details", 500, false],
+    ["hostName", 40, true],
+  ])
+    g[key] = string(v[key] ?? "", limit, required);
+  if (
+    !uuid.test(v.requestKey) ||
+    !/^\d{4}-\d\d-\d\d$/.test(v.date) ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.hour) ||
+    typeof v.booked !== "boolean"
+  )
+    fail("invalid_event");
+  const starts = Date.parse(v.date + "T" + v.hour + ":00+09:00");
+  if (
+    !Number.isFinite(starts) ||
+    new Date(starts + 9 * 3600000).toISOString().slice(0, 16) !==
+      v.date + "T" + v.hour
+  )
+    fail("invalid_event");
+  if (starts <= Date.now()) fail("past_game");
+  if (
+    !["singles", "doubles"].includes(v.format) ||
+    !tennisLevel(v.level)
+  )
+    fail("invalid_event");
+  for (const [n, min, max] of [
+    ["duration", 15, 720],
+    ["open", 1, v.format === "singles" ? 1 : 3],
+    ["fee", 0, 100000],
+  ])
+    if (!Number.isInteger(v[n]) || v[n] < min || v[n] > max)
+      fail("invalid_event");
+  if (v.booked && !g.venue) fail("venue_required");
+  return {
+    ...g,
+    visibility,
+    date: v.date,
+    hour: v.hour,
+    duration: v.duration,
+    open: v.open,
+    fee: v.fee,
+    format: v.format,
+    level: tennisLevel(v.level),
+    booked: v.booked,
+    starts,
+  };
+}
+async function digest(value) {
+  const b = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(b), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+}
+async function readBody(r, limit = 8192) {
+  if (!r.headers.get("content-type")?.startsWith("application/json"))
+    fail("json_required", 415);
+  const reader = r.body?.getReader();
+  if (!reader) fail("invalid_event");
+  let length = 0,
+    raw = "";
+  const decoder = new TextDecoder();
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    length += part.value.length;
+    if (length > limit) {
+      await reader.cancel();
+      fail("too_large", 413);
+    }
+    raw += decoder.decode(part.value, { stream: true });
+  }
+  try {
+    const v = JSON.parse(raw + decoder.decode());
+    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+  } catch {}
+  fail("invalid_event");
+}
+async function snapshot(db, id, who, guest, signedIn) {
+  const row = await db
+    .prepare(
+      "SELECT event,host,capacity,starts,cancelled,visibility,(SELECT COUNT(*) FROM bookings WHERE game=games.id) AS used,EXISTS(SELECT 1 FROM bookings WHERE game=games.id AND guest=?) AS joined,EXISTS(SELECT 1 FROM bookings WHERE game=games.id AND guest=?) AS browser_joined FROM games WHERE id=?",
+    )
+    .bind(who, guest, id)
+    .first();
+  if (!row) fail("not_found", 404);
+  const isHost = row.host === who;
+  const roster = isHost
+    ? (
+        await db
+          .prepare("SELECT name FROM bookings WHERE game=? ORDER BY rowid")
+          .bind(id)
+          .all()
+      ).results.map((x) => x.name)
+    : undefined;
+  return {
+    ...JSON.parse(row.event),
+    visibility: row.visibility,
+    id,
+    remaining: row.capacity - row.used,
+    joined: !!row.joined,
+    isHost,
+    signedIn,
+    claimable: signedIn && (row.host === guest || !!row.browser_joined),
+    cancelled: !!row.cancelled,
+    closed: row.starts <= Date.now(),
+    roster,
+  };
+}
+async function discover(db, params) {
+  const conditions = ["visibility='public'", "cancelled=0", "starts>?", "remaining>0"];
+  const values = [Date.now()];
+  for (const key of ["format", "date"]) {
+    if (params.get(key)) {
+      conditions.push(`json_extract(event, '$.${key}')=?`);
+      values.push(params.get(key));
+    }
+  }
+  if (params.get("level")) {
+    const n = tennisLevel(params.get("level"));
+    if (!n) fail("invalid_level");
+    const alias = Object.keys(legacyLevels).find((k) => legacyLevels[k] === n);
+    conditions.push("json_extract(event,'$.level') IN (?,?)");
+    values.push(n, alias || n);
+  }
+  if (params.get("area")?.trim()) {
+    conditions.push("instr(lower(json_extract(event,'$.station') || ' ' || json_extract(event,'$.venue')),lower(?))>0");
+    values.push(params.get("area").trim());
+  }
+  if (["am", "pm"].includes(params.get("when")))
+    conditions.push(params.get("when") === "am" ? "json_extract(event,'$.hour')<'12:00'" : "json_extract(event,'$.hour')>='12:00'");
+  if (params.has("after")) {
+    const [time, id] = params.get("after").split(",");
+    if (!/^\d{1,16}$/.test(time) || !uuid.test(id)) fail("invalid_cursor");
+    conditions.push("(starts,id)>(?,?)");
+    values.push(Number(time), id);
+  }
+  const limit = params.get("preview") === "1" ? 3 : 30;
+  const { results } = await db.prepare(`SELECT id,event,starts,
+      capacity-(SELECT COUNT(*) FROM bookings WHERE game=games.id) AS remaining
+      FROM games WHERE ${conditions.join(" AND ")} ORDER BY starts,id LIMIT ?`)
+    .bind(...values, limit + 1).all();
+  const items = results.slice(0, limit).map(({ id, event, remaining }) => {
+    const { station, date, hour, format, level, booked, fee } = JSON.parse(event);
+    return { id, station, date, hour, format, level, booked, fee, remaining };
+  });
+  const last = results[limit - 1];
+  return { items, next: results.length > limit ? last.starts + "," + last.id : null };
+}
+async function personalGames(db, who, guest) {
+  const { results } = await db.prepare(`
+    SELECT id,json_extract(event,'$.station') AS station,json_extract(event,'$.date') AS date,
+      json_extract(event,'$.hour') AS hour,cancelled,
+      CASE WHEN host IN (?,?) THEN 'host' ELSE 'player' END AS role
+    FROM games WHERE host IN (?,?) OR id IN (SELECT game FROM bookings WHERE guest IN (?,?))
+    ORDER BY starts,id`).bind(who, guest, who, guest, who, guest).all();
+  const sessions = await db.prepare(`SELECT id,details,host,cancelled,
+      (SELECT json_group_array(slot) FROM court_entries WHERE session=court_sessions.id AND player IN (?,?)) AS mine
+    FROM court_sessions WHERE host IN (?,?) OR id IN (SELECT session FROM court_entries WHERE player IN (?,?))`).bind(who,guest,who,guest,who,guest).all();
+  for (const s of sessions.results) {
+    const d=JSON.parse(s.details), host=s.host===who || s.host===guest;
+    const choices=host ? d.slots : JSON.parse(s.mine).map(i=>d.slots[i]);
+    if (!choices.length) continue;
+    choices.sort((a,b)=>a.start-b.start);
+    const next=choices.find(slot=>slot.start>Date.now()) || choices[choices.length-1];
+    results.push({id:s.id,session:true,station:d.title,date:d.date,hour:next.hour,cancelled:s.cancelled,role:host?"host":"session"});
+  }
+  results.sort((a,b)=>(a.date+a.hour).localeCompare(b.date+b.hour));
+  return { items: results };
+}
+async function claimGame(db, id, who, guest) {
+  // Transfer the host first so a player who already joined from another device
+  // cannot keep a seat in their own game. Collapse duplicate RSVPs atomically.
+  await db.batch([
+    db.prepare(`UPDATE games SET host=?, request_key=CASE WHEN EXISTS(
+      SELECT 1 FROM games AS other WHERE other.host=? AND other.request_key=games.request_key
+    ) THEN ? ELSE request_key END WHERE id=? AND host=?`)
+      .bind(who, who, crypto.randomUUID(), id, guest),
+    db.prepare(`DELETE FROM bookings WHERE game=? AND guest IN (?,?)
+      AND EXISTS(SELECT 1 FROM games WHERE id=? AND host=?)`).bind(id, who, guest, id, who),
+    db.prepare(`UPDATE OR IGNORE bookings SET guest=? WHERE game=? AND guest=?`).bind(who, id, guest),
+    db.prepare(`DELETE FROM bookings WHERE game=? AND guest=?
+      AND EXISTS(SELECT 1 FROM bookings WHERE game=? AND guest=?)`).bind(id, guest, id, who),
+  ]);
+}
+export async function gamesAPI(r, env) {
+  try {
+    const url = new URL(r.url),
+      method = r.method,
+      path = url.pathname,
+      db = env.DB;
+    if (!db) fail("storage_unavailable", 503);
+    if (!["GET", "POST"].includes(method)) fail("method", 405);
+    if (method === "POST" && r.headers.get("origin") !== url.origin)
+      fail("origin", 403);
+    const cookie = (r.headers.get("cookie") || "").match(
+      /(?:^|;\s*)rally_guest=([\da-f-]{36})(?:;|$)/i,
+    )?.[1];
+    const token = uuid.test(cookie || "") ? cookie : crypto.randomUUID(),
+      guest = await digest(token),
+      account = r.headers.get("oai-authenticated-user-id"),
+      who = account ? "account:" + await digest(account) : guest;
+    const view = id => snapshot(db, id, who, guest, !!account);
+    let result;
+    if (path === "/api/session" && method === "GET")
+      result = reply({ ready: true });
+    else if (path === "/api/sessions" || path.startsWith("/api/sessions/")) {
+      if (method === "POST" && !account && !cookie) fail("cookies_required",403);
+      result = await courtSessionsAPI(r,db,who,guest,!!account);
+    }
+    else if (path === "/api/games/mine" && method === "GET")
+      result = reply(account || cookie ? await personalGames(db, who, guest) : { items: [] });
+    else if (path === "/api/games" && method === "GET")
+      result = reply(await discover(db, url.searchParams));
+    else if (path === "/api/games" && method === "POST") {
+      if (!account && !cookie) fail("cookies_required", 403);
+      const v = await readBody(r),
+        game = validate(v),
+        id = crypto.randomUUID();
+      await db
+        .prepare(
+          "INSERT INTO games(id,host,request_key,event,starts,capacity,visibility) VALUES(?,?,?,?,?,?,?) ON CONFLICT(host,request_key) DO NOTHING",
+        )
+        .bind(
+          id,
+          who,
+          v.requestKey,
+          JSON.stringify(game),
+          game.starts,
+          game.open,
+          game.visibility,
+        )
+        .run();
+      const saved = await db
+        .prepare("SELECT id FROM games WHERE host=? AND request_key=?")
+        .bind(who, v.requestKey)
+        .first();
+      result = reply(await view(saved.id), 201);
+    } else {
+      const match = path.match(
+        /^\/api\/games\/([a-f0-9-]+)(?:\/(join|leave|cancel|claim))?$/i,
+      );
+      if (!match || !uuid.test(match[1])) fail("not_found", 404);
+      const [, id, act] = match;
+      if (method === "GET" && !act) result = reply(await view(id));
+      else if (method === "POST" && act) {
+        if (!account && !cookie) fail("cookies_required", 403);
+        const v = await readBody(r);
+        if (act === "claim") {
+          if (!account) fail("sign_in", 401);
+          const before = await view(id);
+          if (before.claimable) await claimGame(db, id, who, guest);
+          const after = await view(id);
+          if (!after.joined && !after.isHost) fail("forbidden", 403);
+          result = reply(after);
+          return result;
+        }
+        if (act === "join") {
+          const name = string(v.name, 40, true);
+          await db
+            .prepare(
+              "INSERT INTO bookings(game,guest,name) SELECT id,?,? FROM games WHERE id=? AND host NOT IN (?,?) AND NOT EXISTS(SELECT 1 FROM bookings WHERE game=games.id AND guest=?) AND cancelled=0 AND starts>? AND (SELECT COUNT(*) FROM bookings WHERE game=games.id)<capacity ON CONFLICT(game,guest) DO NOTHING",
+            )
+            .bind(who, name, id, who, guest, guest, Date.now())
+            .run();
+        } else if (act === "leave")
+          await db
+            .prepare("DELETE FROM bookings WHERE game=? AND guest=?")
+            .bind(id, who)
+            .run();
+        else {
+          const res = await db
+            .prepare("UPDATE games SET cancelled=1 WHERE id=? AND host=?")
+            .bind(id, who)
+            .run();
+          if (!res.meta.changes) fail("forbidden", 403);
+        }
+        const data = await view(id);
+        if (act === "join" && !data.joined)
+          fail(
+            data.claimable ? "claim_first" : data.isHost
+              ? "already_host"
+              : data.closed || data.cancelled
+                ? "closed"
+                : "full",
+            409,
+          );
+        result = reply(data);
+      } else fail("method", 405);
+    }
+    if (!cookie && path !== "/api/games/mine")
+      result.headers.append(
+        "set-cookie",
+        "rally_guest=" +
+          token +
+          "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000" +
+          (url.protocol === "https:" ? "; Secure" : ""),
+      );
+    return result;
+  } catch (e) {
+    return reply(
+      { error: e.status ? e.message : "service_error" },
+      e.status || 500,
+    );
+  }
+}
