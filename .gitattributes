@@ -1,0 +1,5 @@
+# These are editable browser sources. Only dist/server is built.
+dist/*.js linguist-vendored=false linguist-generated=false
+dist/*.css linguist-vendored=false linguist-generated=false
+dist/*.html linguist-vendored=false linguist-generated=false
+drizzle/meta/*.json linguist-generated=true

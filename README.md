@@ -1,32 +1,38 @@
 # Rally Club
 
-A Japanese and English tennis app for people who play a couple of times a week in Tokyo. An organizer can send one LINE link to 25 friends, offer several courts and times, and let each player reserve a place. After the game, players can use the same link to watch a highlight and discuss a particular shot.
+I play tennis in Tokyo. Finding another game is useful, but the problem I wanted to solve starts once people say yes. If 25 friends get the same LINE invitation, who has actually got a court and a time? If one of four players drops out, who gets that place?
 
-[Try the live app](https://rally-club-tokyo.adil-arora1.chatgpt.site/) · [Open a sample match](https://rally-club-tokyo.adil-arora1.chatgpt.site/#match/r1p1?season=demo)
+I built Rally Club so an organizer can send one link and leave those decisions to the app. Players can also run a league and review footage together after a match. The site works in Japanese and English.
 
-## A two-minute tour
+**[Try the waitlist in English](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo)** · **[Watch a sample match](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#match/r1p1?season=demo)** · [Open the live game finder](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#play)
 
-1. Open the sample match and switch to **EN** if you prefer English. Select a point and watch the replay from its timestamp.
-2. Open **Play** to see the other half of the product. A single game can be discoverable or invitation-only. A shared session lets the organizer offer several court and time combinations in one invitation.
-3. Open **Video** and choose a recording to review privately. Jump to a suggested stroke, confirm or correct it, and add a passage to a highlight. Sharing is a separate step with an explicit audience.
+The waitlist takes about 30 seconds. Join the queue for a full court, simulate Miki cancelling, then accept her place. It runs in your tab without an account or a real reservation. The sample match has eight animated points you can replay without uploading footage.
 
-## Three decisions behind the product
+[![Four stages of the practice court, from joining a full court’s waitlist to accepting a released place](docs/waitlist.gif)](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo)
 
-| Player problem | Implementation |
+## What I built and why
+
+I set the product requirements and used Codex to implement, test and deploy the app. Three decisions shaped it.
+
+- **Keep the group in LINE.** An organizer enters the courts, times, levels and available places once. A friend follows the invitation and reserves as a guest. When a court fills up, the server queues players in order and holds each released place for the next person to accept. A player can take back-to-back slots. Overlapping reservations are blocked. [Session API](worker/sessions.mjs) · [Reservation tests](tests/game-accounts.test.mjs)
+- **Make competition useful even for people who play twice a week.** A circle can set up fixtures and track standings while arranging its own courts. A submitted score counts once the opponent confirms it. People who just want one game can browse by time, travel area and level. [League rules](dist/league-rules.js) · [Standings tests](tests/shared-league-and-reel.test.mjs)
+- **Let a player challenge the AI.** I tried an early scanner on my own rally recording. It missed strokes after 0:36, which made its totals hard to trust. The revised scanner searches long stretches of play and gives each candidate a timestamp. A player can replay the evidence, correct the stroke, confirm who hit it or dismiss it. Only confirmed shots enter the stats. A player can then share one highlight and get feedback at the exact shot. [Scanner](dist/match-scan.js) · [Stroke tests](tests/match-scan.test.mjs) · [Video sharing](worker/videos.mjs)
+
+## What I know so far
+
+| Question | Evidence |
 | --- | --- |
-| Two people tap the last place. Someone later cancels. | The server checks capacity and time conflicts as part of the database write. Queue order determines who gets first refusal on a released place. Guests can join, and signed-in players can manage reservations across devices. [Session logic](worker/sessions.mjs) · [Booking tests](tests/game-accounts.test.mjs) |
-| A strong swing followed by silence might be a winner, an error or the end of a drill. | The browser scans for passages of play, then uses MediaPipe pose landmarks and motion patterns to suggest moments. A player can replay, correct or dismiss each suggestion. Only confirmed shots affect their stats. [Scanner](dist/match-scan.js) · [Detection tests](tests/match-scan.test.mjs) |
-| Someone wants feedback on a single shot from a long recording. | A player can export a short reel, share it by link or publish it, and attach comments to a fixed video time. Large uploads resume in parts. Revoking a shared video removes access to its media and discussion. [Reel editor](dist/reels.js) · [Sharing API](worker/videos.mjs) |
+| Can the real invitation handle more players than places? | In a live test, 25 simulated guests opened the invitation in separate mobile-sized browser sessions. One two-place slot reached 22 waitlisted players. After a cancellation, the first person in line received and accepted the offer. |
+| Did the scanner recover late shots? | On one 3:17 practice recording, it suggested 31 backhands. Each of nine manually marked contacts had a suggestion within 0.3 seconds. That checks timing on those nine contacts. Accuracy across players, winners and double faults remains open. |
+| Can a friend actually use a shared clip? | In a two-browser test, a player exported a four-second highlight and shared it with the session. A second player watched it and posted a timestamped comment. Revoking sharing removed access. |
 
-## What has been tested
+**The next pilot question** is whether organizers do less work on game day. I would track how many cancelled places get filled before play starts, how long that takes, and how often the organizer still has to chase someone on LINE. The 25-player result above was a test of the booking flow. Adoption, repeat play and time saved still need real-session evidence.
 
-A browser test exercised one session invitation with 25 simulated players, simultaneous bookings, waitlist order and cancellations. A separate two-browser test exported a four-second highlight, shared it with the session, posted a timestamped comment and revoked access. A local transfer test interrupted a 26 MiB upload and resumed it after a page reload.
+## How it runs
 
-On one 3-minute-17-second practice recording the scanner proposed 31 backhands. Nine previously marked backhand contacts each had a suggestion within 0.3 seconds. This checks timing on that recording. Accuracy across players, camera angles, winners and double faults still needs a larger labeled match set. Full-match use inside LINE on a physical phone also remains a pilot check.
+The browser uses plain JavaScript and IndexedDB for private recording review. MediaPipe supplies pose landmarks for stroke suggestions. A Cloudflare Worker handles bookings and sharing, with D1 for records and R2 for published media. The local preview runs the same server routes against SQLite and filesystem media storage.
 
-## Run locally
-
-Use Node.js 24 with npm. From the repository root, run:
+With Node.js 24 and npm, run the following from the repository root.
 
 ```sh
 npm ci
@@ -35,11 +41,6 @@ node --test tests/*.test.mjs
 node scripts/preview.mjs
 ```
 
-Open [the local app](http://127.0.0.1:43220). The preview runs the same Worker routes against local SQLite and filesystem media storage. It applies the SQL migrations on startup. Video analysis downloads its model assets on first use. Hosted account sign-in is provided by the deployment platform.
+[Open the local waitlist demo](http://127.0.0.1:43220/?lang=en#session/demo). The preview applies migrations on startup. Video analysis downloads model assets on first use. Account sign-in is supplied by the hosted platform.
 
-## Source map
-
-- `dist/` contains the editable browser JavaScript, styles and sample media. The build embeds them into the generated Worker bundle.
-- `worker/` implements games, sessions, profiles, leagues and video sharing. The hosted app uses D1 for records and R2 for published media.
-- `db/` and `drizzle/` contain the schema and SQL migrations.
-- `tests/` exercises reservation ownership, waitlists, league results, video edit timelines and stroke-detection rules.
+Editable browser sources are in [dist](dist), server routes in [worker](worker), and database migrations in [drizzle](drizzle). The build creates the Worker bundle locally.
