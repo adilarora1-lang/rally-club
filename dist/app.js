@@ -14,7 +14,8 @@ let state = {};
 try {
   state = JSON.parse(localStorage.getItem(key) || "{}");
 } catch {}
-let lang = state.lang === "en" ? "en" : "ja",
+const linkLanguage = new URLSearchParams(location.search).get("lang");
+let lang = ["ja", "en"].includes(linkLanguage) ? linkLanguage : state.lang === "en" ? "en" : "ja",
   tab = "season",
   filter = "all",
   selected = 0,
@@ -1640,7 +1641,8 @@ function setPage() {
     persist();
   }
   let out;
-  if (r === "session/new") out = sessionCreatePage();
+  if (r === "session/demo") out = sessionDemoPage();
+  else if (r === "session/new") out = sessionCreatePage();
   else if (p[0] === "session" && liveGamePattern.test(p[1] || "")) out = '<section id="court-session" data-id="'+esc(p[1])+'">'+meta(txt("読み込み中…","Loading session…"))+'</section>';
   else if (p[0] === "live") out = liveShell(p[1]);
   else if (r === "welcome") out = welcome();
@@ -1854,6 +1856,11 @@ function getActions() {
     close: closeModal,
     lang: (v) => {
       lang = v;
+      const url = new URL(location.href);
+      if (url.searchParams.has("lang")) {
+        url.searchParams.set("lang", v);
+        history.replaceState(null, "", url);
+      }
       persist();
       refresh();
     },

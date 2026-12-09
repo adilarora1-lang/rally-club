@@ -987,3 +987,8 @@ button svg {
 .slotBadge {background:#edf3de;color:#244737;border-radius:16px;padding:4px 10px}
 .sessionFeedback:empty {display:none}
 #court-session .field {max-width:28rem}
+
+.sessionDemoPage { max-width: 48rem; margin-inline: auto; }
+.demoPlayers { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0; margin: 0; }
+.demoPlayers li { border: 1px solid #cddbd3; border-radius: 2rem; padding: .4rem .9rem; }
+.demoPlayers .demoLast { background: #edf4dd; font-weight: 700; }

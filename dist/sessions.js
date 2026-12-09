@@ -14,7 +14,7 @@ function sessionSlotForm() {
 }
 function sessionCreatePage() {
   return heading(txt("合同練習を募集","Create a shared session"),meta(txt("複数のコートと時間帯を1つのリンクで募集できます。","Invite everyone with one link. Each player picks a court and time.")))+
-    '<form id="session-create" class="card pad stack" data-key="'+crypto.randomUUID()+'"><div class="grid2">'+
+    '<div class="actions">'+link(txt("キャンセル待ちのデモを見る","Try the waitlist demo"),"session/demo","link")+'</div><form id="session-create" class="card pad stack" data-key="'+crypto.randomUUID()+'"><div class="grid2">'+
     sessionField(txt("練習会名","Session name"),'<input name="title" required maxlength="80">')+
     sessionField(txt("開催日","Session date"),'<input type="date" name="date" min="'+tokyoToday()+'" value="'+defaultGameDate()+'" required>')+
     sessionField(txt("会場","Venue"),'<input name="venue" required maxlength="80">')+
@@ -50,6 +50,50 @@ function sessionSlotCard(s,slot) {
     '</strong></div><strong>'+slot.hour+'–'+end+nextDay+'</strong>'+meta((slot.level?lvl(slot.level):txt("全レベル","All levels"))+" · ¥"+slot.fee.toLocaleString()+" · "+
     txt("定員 "+slot.capacity,slot.capacity+" places")+" · "+txt("待ち "+slot.waiting+"人",slot.waiting+" waiting"))+
     '<div class="actions">'+controls+'</div>'+roster+'</article>';
+}
+// An isolated example uses the live court card. Its scripted transitions stay
+// in this tab. Real reservations go through the server in worker/sessions.mjs.
+let demoBooking = "full";
+function sessionDemoPage() {
+  const start = Date.parse("2030-04-07T09:00:00+09:00");
+  const slot = {
+    id:0, court:txt("用賀・コートA", "Yoga · Court A"), hour:"09:00", start, end:start+3600000,
+    capacity:4, fee:500, level:"5", open:Number(demoBooking==="open"),
+    mine:["waiting","offered","confirmed"].includes(demoBooking) ? demoBooking : null,
+    waiting:Number(demoBooking==="waiting"), position:Number(demoBooking==="waiting")
+  };
+  const players=[txt("ユイ","Yui"),txt("レン","Ren"),txt("ナオ","Nao")];
+  const lastPlace={
+    full:txt("ミキ","Miki"), waiting:txt("ミキ","Miki"),
+    offered:txt("あなたのために確保","Held for you"), confirmed:txt("あなた","You"), open:txt("空き枠","Open place")
+  };
+  const roster='<ul class="demoPlayers" aria-label="'+txt("この枠の選手","Players on this court")+'">'+
+    players.map(name=>'<li>'+name+'</li>').join("")+'<li class="demoLast">'+lastPlace[demoBooking]+'</li></ul>';
+  const messages = {
+    full:txt("4人の枠が埋まりました。キャンセル待ちに登録してみましょう。","All four places are taken. Join the waitlist to put your name next in line."),
+    waiting:txt("あなたは1番目です。ミキがキャンセルしたらどうなるでしょう？","You’re first in line. See what happens if Miki cancels."),
+    offered:txt("空いた枠はあなたのために確保されています。参加するか辞退するか選べます。","The released place is held for you. You can accept it or give it up."),
+    confirmed:txt("参加が確定しました。実際の練習会では主催者の名簿も更新されます。","You have the fourth place. In a live session, the organizer’s roster updates too."),
+    open:txt("1枠空いています。そのまま参加できます。","One place is open. You can reserve it directly.")
+  };
+  return '<div class="sessionDemoPage">'+heading(txt("キャンセル待ちを試す","Try a tennis waitlist"),
+    meta(txt("練習用デモ · 実際の予約は行いません。","Practice session · No real places are booked.")))+
+    '<section id="session-demo" class="stack">'+sessionSlotCard({slots:[slot],date:"2030-04-07"},slot)+roster+
+    '<div class="stack"><p tabindex="-1" id="demo-status">'+messages[demoBooking]+'</p><div class="actions">'+
+    (demoBooking==="waiting" ? sessionAction("release",txt("参加者のキャンセルを試す","Simulate a player cancelling"),"primary") : "")+
+    (demoBooking!=="full" ? sessionAction("restart",txt("最初から試す","Start again"),"small") : "")+
+    '</div></div></section><section class="section"><div class="actions">'+
+    link(txt("サンプル試合を見る","Watch the sample match"),"match/r1p1?season=demo","btn")+
+    link(txt("実際の練習会を作成","Create a real session"),"session/new","link")+'</div></section></div>';
+}
+function changeDemoBooking(action) {
+  const transitions = {
+    full:{join:"waiting"}, waiting:{release:"offered",leave:"full"},
+    offered:{accept:"confirmed",leave:"open"}, confirmed:{leave:"open"}, open:{join:"confirmed"}
+  };
+  demoBooking = action==="restart" ? "full" : transitions[demoBooking][action] || demoBooking;
+  render();
+  document.querySelector("#demo-status").focus({preventScroll:true});
 }
 function sessionMessage(e) {
   const messages={court_conflict:["同じコートの時間が重なっています。","Two slots overlap on the same court."],
@@ -123,6 +167,7 @@ document.addEventListener("submit",async e=>{
 });
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-session-action]");if(!b)return;
+  if (b.closest("#session-demo")) {changeDemoBooking(b.dataset.sessionAction);return;}
   const action=b.dataset.sessionAction,fields=document.querySelector("#session-fields");
   if(action==="add-slot"){if(fields.children.length<40) {fields.insertAdjacentHTML("beforeend",sessionSlotForm());fields.lastElementChild.querySelector("input").focus();}return;}
   if(action==="remove-slot"){if(fields.children.length>1)b.closest("fieldset").remove();return;}
