@@ -1,10 +1,16 @@
 # Rally Club
 
-I play tennis in Tokyo. Finding another game is useful, but the problem I wanted to solve starts once people say yes. If 25 friends get the same LINE invitation, who has actually got a court and a time? If one of four players drops out, who gets that place?
+I play tennis in Tokyo and built **Rally Club** around three things I care about as a recreational tennis player — finding people at a similar level to play with, organising games with friends and improving my own game.
 
-I built Rally Club so an organizer can send one link and leave those decisions to the app. Players can also run a league and review footage together after a match. The site works in Japanese and English.
+With Rally Club, you can find games that fit your schedule and skill level, organise sessions across multiple courts, manage waitlists and run your own league with friends.
 
-**[Try the waitlist in English](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo)** · **[Watch a sample match](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#match/r1p1?season=demo)** · [Open the live game finder](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#play)
+I’m particularly excited about the video analysis piece. The idea is to use AI to help players find key rallies and analyse their game without having to watch an entire match back.
+
+You can also dig into your own match data, track winners, unforced errors and double faults, and go back to the exact moments in the footage to understand where you're winning and losing points and what to work on next.
+
+Available in Japanese and English.
+
+[**Find a game**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#play) · [**Try the waitlist**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo) · [**Explore a sample match**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#match/r1p1?season=demo)
 
 The waitlist takes about 30 seconds. Join the queue for a full court, simulate Miki cancelling, then accept her place. It runs in your tab without an account or a real reservation. The sample match has eight animated points you can replay without uploading footage.
 
