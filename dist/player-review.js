@@ -17,6 +17,7 @@ function myGameReview() {
       ),
     ),
   );
+  body += progressPanel();
   body +=
     '<div class="gameOverview card pad stack"><h2>' +
     (latest
@@ -56,45 +57,60 @@ function myGameReview() {
       ) +
       '<div class="statStrip">' +
       kinds
-        .map(
-          (k) =>
-            "<div><strong>" +
-            tags.filter((t) => t.kind === k).length +
-            "</strong><span>" +
-            tagNames()[k] +
-            "</span></div>",
+        .map((k) =>
+          statControl(
+            tags.filter((t) => t.kind === k).length,
+            k,
+            tagNames()[k],
+          ),
         )
         .join("") +
       "</div><details><summary>" +
       txt("フォアハンドとバックハンドの内訳", "Compare forehand and backhand") +
       "</summary>" +
+      '<div class="strokeWrap">' +
       strokeTable(tags.map((tag) => ({ tag }))) +
-      "</details>" +
-      "<h3>" +
-      txt("試合別の比較", "Compare match reviews") +
-      '</h3><div style="overflow:auto"><table class="table"><thead><tr><th>' +
-      txt("試合", "Match") +
-      "</th>" +
-      kinds.map((k) => "<th>" + tagNames()[k] + "</th>").join("") +
-      "</tr></thead><tbody>" +
-      reviewed
-        .map(
-          (r) =>
-            "<tr><th>" +
-            link(esc(r.name), "recording/" + r.id + "?panel=stats", "link") +
-            "</th>" +
-            kinds
-              .map(
-                (k) =>
-                  "<td>" +
-                  ownMatchTags(r).filter((t) => t.kind === k).length +
-                  "</td>",
-              )
-              .join("") +
-            "</tr>",
-        )
-        .join("") +
-      "</tbody></table></div></section>";
+      "</div></details>" +
+      reviewTrend(reviewed) +
+      (reviewed.length > 1
+        ? "<h3>" +
+          txt("試合別の比較", "Compare match reviews") +
+          '</h3><div style="overflow:auto"><table class="table compareGames"><thead><tr><th>' +
+          txt("試合", "Match") +
+          "</th>" +
+          kinds.map((k) => "<th>" + tagNames()[k] + "</th>").join("") +
+          "</tr></thead><tbody>" +
+          reviewed
+            .map(
+              (r) =>
+                "<tr><th>" +
+                link(
+                  esc(r.name),
+                  "recording/" + r.id + "?panel=stats",
+                  "link",
+                ) +
+                "</th>" +
+                kinds
+                  .map(
+                    (k) =>
+                      '<td data-label="' +
+                      esc(tagNames()[k]) +
+                      '">' +
+                      statControl(
+                        ownMatchTags(r).filter((t) => t.kind === k).length,
+                        k,
+                        "",
+                        r,
+                      ) +
+                      "</td>",
+                  )
+                  .join("") +
+                "</tr>",
+            )
+            .join("") +
+          "</tbody></table></div>"
+        : "") +
+      "</section>";
     const moments = reviewed
       .flatMap((r) =>
         ownMatchTags(r)
@@ -104,7 +120,7 @@ function myGameReview() {
       )
       .slice(0, 5);
     body +=
-      '<section class="section card pad stack"><h2>' +
+      '<section class="section card pad stack replayIndex"><h2>' +
       txt("もう一度見る", "Watch it back") +
       "</h2>" +
       moments
@@ -124,7 +140,7 @@ function myGameReview() {
     '</h2><form class="stack" id="practice-cue"><label class="field">' +
     txt("練習したいことを1つ", "One thing to practise") +
     '<input name="cue" maxlength="120" value="' +
-    esc(state.practiceCue || "") +
+    esc(readPractice().cue || "") +
     '" placeholder="' +
     txt(
       "例：セカンドサーブのトスを安定させる",
@@ -171,14 +187,16 @@ function myGameReview() {
       "</h2>" +
       saved.join(" ") +
       "</section>";
-  return body;
+  return '<div class="playerDashboard">' + body + "</div>";
 }
 document.addEventListener("submit", (e) => {
   if (e.target.id !== "practice-cue") return;
   e.preventDefault();
-  state.practiceCue = e.target.elements.cue.value.trim();
-  persist();
-  e.target.querySelector("[role=status]").textContent = txt(
+  if (!savePractice({ cue: e.target.elements.cue.value.trim() })) return;
+  refresh();
+  toast(txt("練習テーマを保存しました", "Practice focus saved"));
+  $("#practice-cue input").focus();
+  $("#practice-cue [role=status]").textContent = txt(
     "保存しました",
     "Focus saved",
   );
@@ -250,6 +268,8 @@ function organizeReview(s) {
         ? "technique"
         : s.record.kind === "reel"
           ? "share"
-          : s.record.courtView ? "review" : "rallies"),
+          : s.record.courtView
+            ? "review"
+            : "rallies"),
   );
 }

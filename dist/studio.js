@@ -56,10 +56,9 @@ function strokeTable(visible) {
             .map(
               (k) =>
                 "<td>" +
-                visible.filter(
-                  ({ tag }) =>
-                    tag.kind === kind && (tag.stroke || "unknown") === k,
-                ).length +
+                statControl(visible.filter(
+                  ({ tag }) => tag.kind === kind && (tag.stroke || "unknown") === k,
+                ).length,kind+"/"+k) +
                 "</td>",
             )
             .join("") +
@@ -74,29 +73,56 @@ const studioButton = (title, command, value = "", cls = "btn small") =>
 function videoPrivacy() {
   return meta(txt("共有するまで、動画はこの端末だけで処理されます。", "Your video stays on this device until you choose to share it."));
 }
+function recordingGuide() {
+  return `<details class="recordGuide">
+    <summary>${txt("撮影と分析の手順","How to record and review")}</summary>
+    <ol>
+      <li><strong>${txt("カメラを固定","Set up the camera")}</strong>
+        ${meta(txt("撮影前に全員の同意を得ましょう。ベースライン後方の角にスマホを横向きで固定し、コート全体と選手の足元、ボールが見えるか確認します。","Get everyone’s consent first. Mount your phone sideways behind a baseline corner. Check the full court, players’ feet and ball are visible."))}</li>
+      <li><strong>${txt("モードと利き手を選択","Choose a view and racket hand")}</strong>
+        ${meta(txt("通常は標準モードを選択。シングルスで利き手が異なる場合は「不明・選手によって異なる」を選びます。固定カメラはシングルス専用です。奥のコートが映る方向と、最初の打球時の自分の位置を選びます。","Use Standard for most footage. For singles, choose the shared racket hand or leave it unknown if hands differ. For fixed-camera singles, select the far court’s direction and your end at the first contact."))}</li>
+      <li><strong>${txt("自分の場面を確認","Check your rallies")}</strong>
+        ${meta(txt("標準モードでは「自分のラリー」を開きます。シングルスの選手候補を表示するには、自分を選んでコートの四隅を指定します。「全体を分析」を押し、ページを開いたままにしてください。固定カメラは自動で分析が始まります。選手と結果は映像で確認してください。","In Standard, open My rallies. For singles player suggestions, select yourself and mark the four court corners. Choose “Scan whole recording” and keep this page open. Fixed-camera analysis starts automatically. Verify players and outcomes before logging them."))}</li>
+    </ol>
+    <p class="meta">${txt("記録はこのブラウザに保存されます。大きな動画や空き容量が少ない場合、再度ファイルを選ぶ必要があります。元の動画を保管してください。","Reviews stay in this browser. Keep the original file. You may need to select it again for large videos or if storage is limited.")}</p>
+  </details>`;
+}
 function videoHub() {
-  return heading(txt("動画を分析","Analyse a video")) + `
+  return heading(txt("プレーを分析","Analyse my game")) + `
     <section class="reviewHero"><div class="stack">
-      <h2>${txt("試合を振り返る","Review a match")}</h2>
-      ${meta(txt("ラリーを見つけ、ショットを確認して、ハイライトを作ろう。","Find rallies, check your shots and make a highlight."))}
+      <h2>${txt("ラリーをもう一度","Replay the rallies that matter")}</h2>
+      ${meta(txt("AIがラリーの候補を提案。自分のショットや結果は、映像で確認してから記録しましょう。","AI suggests rallies. Check the footage before adding shots and outcomes to your stats."))}
       <div class="actions">${btn(txt("試合動画を選ぶ","Choose a match video"),"upload","lime")}${btn(txt("デモを試す","Try a demo"),"sample","ghost")}</div>
       ${videoPrivacy()}
     </div></section>
+    <div class="matchFormats">
+      <div><h3>${txt("シングルス","Singles")}</h3>
+        ${meta(txt("映像で自分を選択してラリーを探せます。固定カメラの分析は試験版です。","Select yourself to find likely rallies. Fixed-camera analysis is experimental."))}</div>
+      <div><h3>${txt("ダブルス","Doubles")}</h3>
+        ${meta(txt("標準モードで再生やハイライト作成ができます。4人の自動判別はできません。","Use Standard for playback and highlights. Check players manually. The scanner cannot reliably tell four players apart."))}</div>
+    </div>
+    ${recordingGuide()}
     <section class="practiceEntry"><div><h2>${txt("フォームを確認","Check your technique")}</h2>
-      ${meta(txt("全身が映る短い動画でサーブやフットワークを確認できます。","Use a short, full-body clip to check your serve or footwork."))}</div>
+      ${meta(txt("横から1人の全身とラケットを撮影した短い動画でサーブやフットワークを確認できます。","Film one player from the side with their full body and racket in view to check a serve or footwork."))}</div>
       ${btn(txt("練習動画を選ぶ","Choose a practice video"),"practice")}</section>
     <section class="section"><h2>${txt("自分のライブラリ","My recordings")}</h2>${uploadList() || meta(txt("このブラウザに保存した動画がここに表示されます。","Recordings saved in this browser will appear here."))}</section>
     <section id="managed-videos" aria-live="polite"></section>
     <section class="section"><h2>${txt("みんなの動画","Community videos")}</h2>${meta(txt("プレーを見て、タイムスタンプ付きのコメントでフィードバック。","Watch a player’s recording and leave feedback at a timestamp."))}<div id="community" aria-live="polite"></div></section>`;
 }
+function singlesHelp() {
+  return txt("標準モードでは分析前に、全身が見える場面で自分を選び、コートを指定してください。","In Standard, pause on a clear full-body frame. Select yourself and mark the court before scanning for your rallies.");
+}
 function studioUpload(practice, sessionId = "") {
-  const camera = practice ? "" : `<label class="field">${txt("撮影アングル","Camera view")}<select name="courtView">${options([
+  const camera = practice ? "" : `<label class="field">${txt("試合形式","Match format")}
+    <select name="matchFormat" aria-describedby="format-help">${options([["singles",fmt("singles")],["doubles",fmt("doubles")]],"singles")}</select></label>
+    <p class="meta" id="format-help" role="status">${singlesHelp()}</p>
+    <label class="field">${txt("撮影アングル","Camera view")}<select name="courtView">${options([
     ["",txt("標準・両選手","Standard · both players")],
     ["left",txt("固定カメラ・奥のコートが左","Fixed camera · far court on left")],
     ["right",txt("固定カメラ・奥のコートが右","Fixed camera · far court on right")],
   ],"")}</select></label><div id="fixed-camera" hidden>${meta(txt("固定カメラ（試験版）は後方の角から横向きで撮影したシングルス用です。黄色いボールと両選手を画面に入れてください。","Fixed camera (beta) works with landscape singles footage from a back corner. Keep the yellow ball and both players in view."))}<label class="field">${txt("最初の打球時の自分の位置","My end at the first contact")}<select name="startEnd">${options([["",txt("後で選択","Choose later")],["near",txt("手前","Near camera")],["far",txt("奥","Far end")]],"")}</select></label></div>`;
   const hint = practice ? txt("全身とラケットが映る短い練習動画を選んでください。","Choose a short practice clip showing your full body and racket.") :
-    txt("試合全体の動画を選べます。大きな動画は元ファイルから直接読み込みます。","You can choose a full match. Large videos are read directly from the original file.");
+    txt("大きな動画は再度選択する場合があります。元ファイルを保管してください。","Keep the original file. You may need to reselect a large video.");
   block(practice ? txt("練習動画を選ぶ","Choose a practice video") : txt("試合動画を選ぶ","Choose a match video"),
     `<form id="uploadform" class="stack" data-session="${esc(sessionId)}">
       <input type="hidden" name="kind" value="${practice ? "practice" : "match"}">
@@ -107,6 +133,23 @@ function studioUpload(practice, sessionId = "") {
       <p role="status" aria-live="polite"></p><button class="btn primary">${txt("レビューを開始", "Start review")}</button></form>`);
 }
 document.addEventListener("change", event=>{
+  if (event.target.matches("#uploadform select[name=matchFormat]")) {
+    const form = event.target.form, doubles = event.target.value === "doubles";
+    const fields = form.elements;
+    if (doubles) {
+      fields.courtView.value = "";
+      fields.startEnd.value = "";
+      fields.racketHand.value = "unknown";
+      form.querySelector("#fixed-camera").hidden = true;
+    }
+    fields.courtView.disabled = doubles;
+    fields.courtView.closest("label").hidden = doubles;
+    fields.startEnd.disabled = doubles;
+    fields.racketHand.disabled = doubles;
+    fields.racketHand.closest("label").hidden = doubles;
+    form.querySelector("#format-help").textContent = doubles ?
+      txt("「自分のラリー」で音と動きから候補を探し、各場面の選手を手動で確認します。","Use My rallies to find doubles clips by sound and motion. Identify the player manually for each clip.") : singlesHelp();
+  }
   if(event.target.matches("#uploadform select[name=courtView]"))
     event.target.form.querySelector("#fixed-camera").hidden=!event.target.value;
 });
@@ -174,6 +217,7 @@ async function importRecording(form, fd) {
       courtView: ["left","right"].includes(fd.get("courtView")) ? fd.get("courtView") : "",
       startEnd: fd.get("courtView") ? fd.get("startEnd") || "" : "",
       racketHand: fd.get("racketHand") || "unknown",
+      rallyFormat: fd.get("matchFormat") === "doubles" ? "doubles" : "singles",
       tags: [],
     });
     persist();
@@ -357,7 +401,8 @@ async function startReview(s) {
           if (s.match && !s.record.courtView) mountRallies(s);
           if (s.record.kind === "match" || !s.record.kind) {
             drawMatchQueue(s);
-            if (!s.match.paused && !s.match.finished) launchMatchScan(s);
+            // Leave time to choose the player and mark the court before scanning.
+            if (s.record.courtView && !s.match.paused && !s.match.finished) launchMatchScan(s);
           } else if (s.record.kind==="practice" && !s.record.scan) scanRecording(s, false);
         } else {
           const at = Number(qs().get("t"));
@@ -366,6 +411,9 @@ async function startReview(s) {
       },
       { once: true },
     );
+    // WebKit can stop at metadata without a first frame for court and player selection.
+    // Only preload files already on this device. Shared media may be a large download.
+    if (local) s.player.preload = "auto";
     s.player.src = local ? s.url : "/api/videos/" + s.id + "/media";
     drawStats(s);
     if(local && s.record.share) {
@@ -420,15 +468,20 @@ function drawStats(s) {
       )
       .join("") +
     "</div>";
+  if(s.statFilter===undefined){
+    const initial=qs().get("filter")||"";
+    s.statFilter=visible.some(({tag})=>taggedMoments([tag],initial).length)?initial:"";
+    if(s.statFilter.split("/").length>2)s.statFilter="";
+  }
   $("#stats-box").innerHTML =
     `<h2>${txt("記録したスタッツ", "Point stats")}</h2>${meta(txt("再生位置で結果を記録すると集計されます。数字はタグを付けた場面の合計です。", "Counts come from tagged moments in this recording. Select a timestamp to check the footage."))}${picker}<div class="statStrip">${Object.entries(
       names,
     )
       .map(
         ([key, label]) =>
-          `<div><strong>${visible.filter(({ tag }) => tag.kind === key).length}</strong><span>${label}</span></div>`,
+          statControl(visible.filter(({ tag }) => tag.kind === key).length,key,label),
       )
-      .join("")}</div>${strokeTable(visible)}${
+      .join("")}</div><div class="strokeWrap">${strokeTable(visible)}</div>${statList(s,visible)}${local && side==="player" ? practiceSuggestion(ownMatchTags(s.record)) : ""}${
       local
         ? '<label class="field">' +
           txt("打ち方", "Stroke for manual tag") +
@@ -440,7 +493,7 @@ function drawStats(s) {
             .join("") +
           "</div>"
         : ""
-    }<div class="tagList">${visible.map(({ tag, index }) => `<div>${timestampButton(tag.at, tagLabel(tag))}${local ? studioButton(txt("削除", "Remove"), "untag", index, "link minor") : ""}</div>`).join("")}</div>`;
+    }`;
 }
 function drawScan(s) {
   const result = s.record.scan;
@@ -1025,6 +1078,7 @@ document.addEventListener("click", async (e) => {
   }
   if (cmd === "side") {
     s.side = val;
+    s.statFilter="";
     drawStats(s);
     return;
   }
@@ -1052,6 +1106,7 @@ document.addEventListener("click", async (e) => {
         ),
       );
     persist();
+    s.statFilter="";
     drawStats(s);
   } else if (cmd === "untag") {
     const source = s.record.tags[Number(val)]?.suggestion;

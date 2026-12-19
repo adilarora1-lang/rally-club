@@ -54,8 +54,9 @@ async function loadMyGames() {
   if (!el || el.dataset.saving) return;
   const request = ++personalGamesRequest;
   try {
-    const { items, signedIn } = await liveFetch("games/mine");
+    const { items, signedIn, expired } = await liveFetch("games/mine");
     if (!el.isConnected || request !== personalGamesRequest) return;
+    placeUpdates(items,expired);
     const html = myLiveGames(items, signedIn);
     if (html === el._schedule) return;
     const expanded = el.querySelector("details[open]");
@@ -102,6 +103,7 @@ function scheduleGroups(items, now) {
   return {offers:offers.sort(byTime),next,upcoming,waiting:waiting.sort(byTime),previous:previous.sort(byTime).reverse()};
 }
 function scheduleCard({game:g,slot,slots}, kind, now) {
+  if (g.spare) return spareScheduleCard(g,slot,now);
   const offer = kind === "offer", past = kind === "past";
   const routeId = (g.session ? "session/" : "live/") + g.id;
   const view = link(txt("詳細を見る", "View game"),routeId,"btn small" + (offer ? "" : " primary"));
@@ -112,7 +114,7 @@ function scheduleCard({game:g,slot,slots}, kind, now) {
       s.mine ? labels[s.mine] + (s.position ? " #" + s.position : "") : txt("主催のみ","Hosting only");
     const court = s.court && (/court|コート/i.test(s.court) ? "" : txt("コート ","Court ")) + esc(s.court);
     const title = [timeRange(s.start,s.end),court].filter(Boolean);
-    const details = [g.format && fmt(g.format), s.level ? lvl(s.level) : txt("全レベル","All levels"),
+    const details = [g.session && s.format ? sessionFormat(s.format) : g.format && fmt(g.format), s.level ? lvl(s.level) : txt("全レベル","All levels"),
       "¥" + s.fee.toLocaleString(), typeof g.booked === "boolean" && (g.booked ? txt("コート確保済","Court booked") : txt("コート未定","Court pending"))];
     const calendar = !past && (s.mine === "confirmed" || (!s.mine && g.role === "host")) && s.end > now
       ? `<a class="link" target="_blank" rel="noopener noreferrer" href="${esc(calendarLink({...g,...s,id:g.id,starts:s.start}))}">${txt("カレンダーに追加","Add to calendar")}</a>` : "";
@@ -126,10 +128,12 @@ function scheduleCard({game:g,slot,slots}, kind, now) {
     <div class="spread wrap"><strong class="scheduleDate">${dayLabel(g.date)} · JST</strong>${g.role === "host" ? `<span class="demoTag">${txt("主催","Hosting")}</span>` : ""}</div>
     <h3>${esc(g.venue || g.station)}</h3>${g.session ? meta(esc(g.title)) : ""}
     ${slotLine(slot)}
+    ${offer && slot.offerUntil ? `<strong class="placeDeadline">${offerDeadline(slot.offerUntil)}</strong>` : ""}
     ${(slots || []).filter(s => s!==slot).map(slotLine).join("")}
     ${g.meeting && !past ? `<p>${txt("集合場所","Meet at")} · ${esc(g.meeting)}</p>` : ""}
     ${offer && slot.guestEntry ? meta(txt("詳細からゲスト予約をアカウントに追加して返答してください。","Open the game and link this guest booking to respond.")) : controls}
     <div class="actions">${view}${directions}</div>
+    ${past ? afterPlaying(g,slots) : kind==="next" && readPractice().cue ? '<div class="focusNote">'+txt("練習テーマ","Practice focus")+' · '+esc(readPractice().cue)+'</div>' : ""}
   </article>`;
 }
 function myLiveGames(games,signedIn) {
@@ -147,6 +151,8 @@ function myLiveGames(games,signedIn) {
     ${group(txt("今後の予定","Upcoming games"),upcoming,"upcoming")}
     ${group(txt("キャンセル待ち","Waitlisted"),waiting,"waiting")}
     ${!offers.length && !next && !upcoming.length && !waiting.length ? empty : ""}
+    ${previous.filter(({game,slots})=>!game.cancelled && (!game.session || slots.some(s=>s.mine==="confirmed"))).slice(0,1).map(({game,slots})=>
+      '<section class="card pad"><strong>'+txt("前回のゲーム","Last game")+' · '+dayLabel(game.date)+' · '+esc(game.venue||game.station)+'</strong>'+afterPlaying(game,slots)+'</section>').join("")}
     ${previous.length ? `<details><summary>${txt("過去・中止のゲーム","Past and cancelled games")} (${previous.length})</summary>${previous.map(x=>scheduleCard(x,"past",now)).join("")}</details>` : ""}
     ${!signedIn ? meta(txt("ゲスト予約はこのブラウザに紐づきます。他の端末で管理するには、ここでログインして各予約の詳細からアカウントに追加してください。","Guest bookings stay in this browser. To use another device, sign in here and link each booking from its game page.")) : ""}
   </div>`;
@@ -247,9 +253,9 @@ function calendarLink(g) {
       .join(" · "),
     details: [
       g.details,
-      txt("主催者", "Host") + " · " + g.hostName,
+      g.hostName && txt("主催者", "Host") + " · " + g.hostName,
       "¥" + g.fee,
-      g.session ? location.origin + "/?outing=" + g.id : canonicalGame(g.id),
+      g.spare ? location.origin + "/#home" : g.session ? location.origin + "/?outing=" + g.id : canonicalGame(g.id),
     ]
       .filter(Boolean)
       .join("\n"),
@@ -270,7 +276,7 @@ function repeatChecks(session) {
         <option value="pending">${txt("未確保","Not booked yet")}</option>
       </select>
     </label>
-    ${meta(txt("施設の予約は別途必要です。参加者やキャンセル待ちは引き継ぎません。","Book the facility separately. The new invitation starts with no players or waitlist."))}
+    ${meta(txt("施設の予約は別途必要です。参加者やキャンセル待ちは引き継ぎません。","Book the facility separately. Previous players and waitlists won’t carry over."))}
     ${session ? meta(audienceDescription("unlisted")) : ""}
     <label class="checkLine"><input type="checkbox" name="confirmed" required>
       ${session ? txt("日時・コート・リンク限定の公開範囲を確認しました。","I confirm the date, courts and link-only audience.") :
@@ -426,6 +432,7 @@ async function loadLive(id) {
       '</section><aside class="card pad stack"><h2>' +
       txt("招待とカレンダー", "Invite & calendar") +
       "</h2>" +
+      (g.isHost && g.signedIn && !g.cancelled && !g.closed && !g.claimable ? inviteGroupButton("live",id) : "") +
       (g.isHost ? btn(txt("このゲームを再募集", "Repeat game"),"repeatgame","",id) : "") +
       "<strong>" + (g.visibility === "public" ? txt("一般公開", "Public on Rally Club") : txt("リンク限定", "Link only")) + "</strong>" +
       meta(audienceDescription(g.visibility)) +

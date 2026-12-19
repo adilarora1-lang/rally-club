@@ -328,7 +328,57 @@ function kitSample(ctx, x, y, torso) {
     for (let j = 0; j < 3; j++) channels[j].push(data[i + j]);
   return channels.map(values => values.sort((a,b) => a-b)[values.length >> 1]);
 }
-function playerReader({ detector, pose }) {
+// Mark the two baselines once on a stationary shot. Coordinates stay in
+// display space so changing playback size or decoder resolution is safe.
+function rallyCourt(points) {
+  if (points.length !== 4 || points.some(({x,y}) =>
+    !Number.isFinite(x+y) || x<0 || x>1 || y<0 || y>1)) return null;
+  const line = pair => {
+    const [a,b] = pair.sort((a,b)=>a.x-b.x);
+    return {x:a.x, y:a.y, w:b.x-a.x, dy:b.y-a.y};
+  };
+  const far = line(points.slice(0,2)), near = line(points.slice(2));
+  if (far.w < 0.08 || near.w < far.w || near.y-far.y < 0.035 ||
+      near.y+near.dy-far.y-far.dy < 0.035) return null;
+  return {near,far};
+}
+
+function courtPosition(court, x, foot, height, aspect) {
+  const {near,far} = court;
+  // Intersect the player's vertical with the two baselines. The net
+  // projects closer to the far line in proportion to the baseline widths.
+  const level = l => l.y + l.dy*(x-l.x)/l.w;
+  const gap = level(near)-level(far);
+  if (gap < 0.025) return null;
+  const t = (foot-level(far))/gap;
+  const width = far.w + t*(near.w-far.w);
+  const lane = (x - far.x - t*(near.x-far.x))/width;
+  if (t < -0.38 || t > 1.95 || lane < -0.19 || lane > 1.19) return null;
+  const proportion = height/(width*aspect);
+  if (proportion < 0.075 || proportion > 0.39) return null;
+  return t < far.w/(near.w+far.w) ? "far" : "near";
+}
+
+// A bright upper on both feet is useful negative evidence when two
+// players wear the same dark kit. Ignore tiny or hidden shoes.
+function shoeLight(ctx, pose, torso) {
+  const r = Math.round(torso*256*0.15);
+  if (r < 3) return null;
+  const scores = [];
+  for (const id of [31,32]) {
+    const toe = pose[id], heel = pose[id-2];
+    if (toe.visibility < 0.5 || heel.visibility < 0.5) continue;
+    const x = Math.round((toe.x+heel.x)*128), y = Math.round((toe.y+heel.y)*128-r*0.4);
+    if (x<r || x+r>=256 || y<r || y+r>=256) continue;
+    const data = ctx.getImageData(x-r,y-r,2*r,2*r).data;
+    let light = 0;
+    for (let i=0; i<data.length; i+=4)
+      if (Math.min(data[i],data[i+1],data[i+2])>173) light++;
+    scores.push(light/(4*r*r));
+  }
+  return scores.length ? Math.max(...scores) : null;
+}
+function playerReader({ detector, pose }, court = null, details = false) {
   // Magnify detected players before pose inference; a player on the far baseline
   // can occupy only a few percent of a full-court frame.
   const canvas = document.createElement("canvas");
@@ -377,7 +427,7 @@ function playerReader({ detector, pose }) {
     // baseline. Follow lateral movement while consecutive frames are close.
     const close = boxes.some(b => b.height / H >= 0.4);
     if (!last) farX = 0.5;
-    function zoomPeople(x, y, width, height, baseline) {
+    function zoomPeople(x, y, width, height, baseline, focused = false) {
       const xo = x * W, yo = y * H, w = W * width, h = H * height;
       zctx.drawImage(video, xo, yo, w, h, 0, 0, zoom.width, zoom.height);
       for (const { boundingBox: b } of detector.detect(zoom).detections) {
@@ -387,32 +437,70 @@ function playerReader({ detector, pose }) {
           originX: xo + (b.originX * w) / zoom.width,
           originY: yo + (b.originY * h) / zoom.height,
           width: (b.width * w) / zoom.width,
-          height: ratio * H,
+          height: ratio * H, focused,
         });
       }
     }
-    if (!close) zoomPeople(0.07, 0.04, 0.86, 0.54, false);
-    if (!boxes.some(b => b.height / H < 0.15 && b.originY / H < 0.52)) {
-      zoomPeople(farX - 0.12, 0.31, 0.24, 0.23, true);
+    let selected;
+    if (court) {
+      // Search each end independently. Another court's small detections
+      // must never suppress the zoom pass on the selected baseline.
+      const {far:f,near:n} = court;
+      const mid = f.y+f.dy/2;
+      const height = Math.min(0.75,f.w*W/H*0.48);
+      const width = Math.min(1,0.86*f.w);
+      for (const offset of [-0.18,0.32]) {
+        zoomPeople(Math.max(0,Math.min(1-width,f.x+offset*f.w)),
+          Math.max(0,Math.min(1-height,mid-height*0.64)),width,height,false,true);
+      }
+      const top = Math.max(0,mid-height*0.6);
+      const bottom = Math.min(1,Math.max(n.y,n.y+n.dy)+0.2);
+      zoomPeople(0,top,1,bottom-top,false);
+      const ends = {near:[],far:[]};
+      for (const b of boxes) {
+        const x = (b.originX+b.width/2)/W;
+        const end = courtPosition(court,x,(b.originY+b.height)/H,b.height/H,W/H);
+        if (!end || (end === "far" && (x<f.x-0.02*f.w || x>f.x+1.12*f.w))) continue;
+        const line = court[end];
+        const central = Math.abs((x-line.x)/line.w-0.5);
+        b.end = end;
+        b.priority = (b.focused && end==="far" ? 1.5 : 1)*(1+activity(b))*Math.max(0.25,1-central*0.6);
+        ends[end].push(b);
+      }
+      selected = [];
+      for (const group of [ends.near,ends.far]) {
+        group.sort((a,b)=>b.priority-a.priority);
+        const best = group[0];
+        if (!best) continue;
+        best.crowded = group.some(b=>Math.abs(b.originX+b.width/2-best.originX-best.width/2) >
+          Math.max(best.height,b.height)*0.5);
+        selected.push(best);
+      }
+    } else {
+      if (!close) zoomPeople(0.07, 0.04, 0.86, 0.54, false);
+      if (!boxes.some(b => b.height / H < 0.15 && b.originY / H < 0.52)) {
+        zoomPeople(farX - 0.12, 0.31, 0.24, 0.23, true);
+      }
+      for (const b of boxes) {
+        const center = (b.originX + b.width * 0.5) / W;
+        b.priority =
+          (b.height / H) ** 0.5 *
+          (0.45 + activity(b) * 3) *
+          Math.max(0.08, 1 - 1.7 * Math.abs(center - 0.5));
+      }
+      boxes.sort((a, b) => b.priority - a.priority);
+      const near = boxes[0];
+      if (!near) return players;
+      const far = boxes.find(
+        (b) =>
+          Math.abs(
+            b.originY + b.height * 0.65 - (near.originY + near.height * 0.65),
+          ) >
+          H * 0.075,
+      );
+      selected = [near,far].filter(Boolean);
     }
-    for (const b of boxes) {
-      const center = (b.originX + b.width * 0.5) / W;
-      b.priority =
-        (b.height / H) ** 0.5 *
-        (0.45 + activity(b) * 3) *
-        Math.max(0.08, 1 - 1.7 * Math.abs(center - 0.5));
-    }
-    boxes.sort((a, b) => b.priority - a.priority);
-    const near = boxes[0];
-    if (!near) return players;
-    const far = boxes.find(
-      (b) =>
-        Math.abs(
-          b.originY + b.height * 0.65 - (near.originY + near.height * 0.65),
-        ) >
-        H * 0.075,
-    );
-    for (const box of [near, far].filter(Boolean)) {
+    for (const box of selected) {
       const size = Math.min(W, H, Math.max(box.width * 2.0, box.height * 1.7));
       const ox = Math.max(
         0,
@@ -423,6 +511,29 @@ function playerReader({ detector, pose }) {
         Math.min(H - size, box.originY + box.height * 0.5 - size * 0.5),
       );
       ctx.drawImage(video, ox, oy, size, size, 0, 0, 256, 256);
+      if (box.end === "far") {
+        // The net often hides the hips. Sample the magnified person box
+        // directly and require repeated, moving detections downstream.
+        const x = box.originX+box.width/2, y = box.originY, h = box.height;
+        const torso = h*0.28/size;
+        const sample = f => kitSample(ctx,(x-ox)/size,(y+h*f-oy)/size,torso);
+        const shirt = sample(0.31), shorts = sample(0.56);
+        // The foot strip covers both shoes. Look for a compact patch of
+        // neutral highlights and pool several frames to reject court paint.
+        const r = Math.round(h/size*256);
+        const px = Math.round((x-ox)*256/size-r*0.34);
+        const py = Math.round((y+h-oy)*256/size-r*0.13);
+        const strip = ctx.getImageData(px,py,Math.round(r*0.68),Math.round(r*0.20)).data;
+        let light = 0;
+        for (let i=0; i<strip.length; i+=4)
+          if (Math.min(strip[i],strip[i+1],strip[i+2])>173) light++;
+        if (shirt && shorts) players.push({
+          shoe:4*light/strip.length,
+          x:x/W, y:(y+h*0.55)/H, size:h*0.28/H, end:"far",
+          kit:shirt.concat(shorts), crowded:box.crowded
+        });
+        continue;
+      }
       const candidates = pose.detect(canvas).landmarks;
       const p = candidates.sort(
         (a, b) => Math.abs(a[23].x - 0.5) - Math.abs(b[23].x - 0.5),
@@ -453,7 +564,11 @@ function playerReader({ detector, pose }) {
         < old.size*0.45)) continue;
       if (box.height / H < 0.15)
         farX = Math.max(0.26,Math.min(0.74,(ox + x*size) / W));
+      if (court && (Math.abs(ox+x*size-box.originX-box.width/2)>box.height*0.38 ||
+          Math.abs(oy+hip*size-box.originY-box.height*0.55)>box.height*0.36)) continue;
       players.push({
+        ...(court || details ? {shoe:shoeLight(ctx,p,torso)} : {}),
+        ...(court ? {end:box.end,crowded:box.crowded} : {}),
         kit: shirt && shorts ? shirt.concat(shorts) : null,
         x: (ox + x * size) / W,
         y: (oy + hip * size) / H,
@@ -816,8 +931,36 @@ async function usingMatchDecoder(s, signal, work) {
     v.load();
   }
 }
+function changedRallyCourt(s) {
+  const sound = s.match.sound;
+  return !!sound?.runs?.length &&
+    (JSON.stringify(sound.court || null)!==JSON.stringify(s.record.rallyCourt || null) ||
+      !!(sound.timingOnly && s.record.rallyCourt && s.record.rallyFormat !== "doubles"));
+}
+function needsTimingUpdate(s) {
+  const sound = s.match.sound;
+  return !!sound?.runs?.length && !!s.record.rallyCourt !== (sound.timingVersion === 2);
+}
+function needsPlayerScan(s) {
+  return !s.match.sound?.done || changedRallyCourt(s) || needsTimingUpdate(s);
+}
+function doublesReview(s) {
+  return !s.record.courtView && s.record.rallyFormat === "doubles";
+}
+function rallyScanDone(s) {
+  // The doubles plan can be used before any singles pose jobs run.
+  // Keep the singles cursor intact if the recording is reclassified.
+  return s.match.finished || (doublesReview(s) && !!s.match.jobs);
+}
 async function analyzeMatch(s, signal) {
   if (s.record.courtView) return analyzeCourt(s, signal);
+  if (s.file && needsPlayerScan(s)) {
+    await collectImpacts(s, signal, saveMatchScan);
+    if (signal.aborted) throw Error("paused");
+    await saveMatchScan(s);
+  }
+  // An existing visual review can add sound without rebuilding its jobs.
+  if (rallyScanDone(s)) return;
   const m = s.match,
     duration = s.duration;
   await usingMatchDecoder(s, signal, async (video, seek) => {
@@ -845,6 +988,7 @@ async function analyzeMatch(s, signal) {
       await saveMatchScan(s);
       if (!s.abort.signal.aborted) drawMatchQueue(s);
     }
+    if (doublesReview(s)) return;
     if (m.checked < m.jobs.length) {
       s.loadingMatchModel = true;
       updateMatchProgress(s);
@@ -969,7 +1113,8 @@ async function analyzeMatch(s, signal) {
   });
 }
 async function launchMatchScan(s) {
-  if (s.matchTask || s.abort.signal.aborted || !s.duration || s.match.finished)
+  const complete = () => rallyScanDone(s) && (s.record.courtView || !needsPlayerScan(s));
+  if (s.matchTask || s.abort.signal.aborted || !s.duration || complete())
     return;
   const controller = new AbortController();
   s.matchTask = controller;
@@ -1003,7 +1148,7 @@ async function launchMatchScan(s) {
           const saved = await readMatchScan(s.id);
           if (saved.cursor >= s.match.cursor) s.match = saved;
           s.match.paused = false;
-          if (!s.match.finished) await run();
+          if (!complete()) await run();
         },
       );
     else await run();
@@ -1021,6 +1166,12 @@ function updateMatchProgress(s) {
   const el = s.room.querySelector("#match-progress");
   if (!el) return;
   const m = s.match;
+  const phase = impactProgress(s);
+  if (phase) {
+    el.innerHTML = "<strong>" + phase.label + "</strong>" +
+      '<progress max="' + phase.total + '" value="' + phase.value + '"></progress>';
+    return;
+  }
   const message = m.finished
     ? txt("試合全体を確認しました", "Whole-match scan complete")
     : m.paused || !s.matchTask
@@ -1139,7 +1290,10 @@ function strokeReviewFields(s, item) {
       txt("この選手の利き手", "Hitter’s racket hand") +
       '<select id="match-hand">' +
       options(handChoices(), hand) +
-      '</select></label><p class="meta">' +
+      '</select></label>' +
+      (!s.record.courtView && ["left","right"].includes(s.record.rallyHand)
+        ? studioButton(txt("自分の利き手を使う","Use my racket hand"),"matchmyhand") : "") +
+      '<p class="meta">' +
       txt("映像からの推定", "Scanner’s stroke call") +
       ' · <strong id="stroke-call">' +
       strokeNames()[inferredStroke(item, hand)] +
@@ -1175,6 +1329,12 @@ function drawMatchQueue(s) {
   s.refreshRallies?.();
   const el = s.room.querySelector("#match-queue");
   if (!el) return;
+  if (doublesReview(s)) {
+    s.currentSuggestion = null;
+    el.innerHTML = meta(txt("ダブルスはラリーごとに選手を確認してください。","Confirm the player for each doubles rally.")) +
+      studioButton(txt("ラリーを確認","Review rallies"),"matchrallies");
+    return;
+  }
   const oldOutcome = el.querySelector("#match-outcome")?.value;
   const previousItem = s.currentSuggestion?.id;
   const oldStroke = el.querySelector("#match-stroke")?.value,
@@ -1322,8 +1482,20 @@ function playMatchMoment(s, item) {
 }
 function handleMatchAction(s, cmd, val) {
   if (!s?.match) return;
+  if (doublesReview(s)) {
+    if (cmd === "matchrallies") s.chooseMode("rallies");
+    return;
+  }
   const item = s.currentSuggestion,
     choices = (s.record.matchDecisions ||= {});
+  if (cmd === "matchmyhand") {
+    const input = s.room.querySelector("#match-hand");
+    if (input && ["left","right"].includes(s.record.rallyHand)) {
+      input.value = s.record.rallyHand;
+      input.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    return;
+  }
   if (cmd === "matchhighlight" && item && !s.reelBusy) {
     s.chooseMode("highlight");
     const box=s.room.querySelector("#reel-editor");
