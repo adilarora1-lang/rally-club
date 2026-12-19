@@ -41,7 +41,7 @@ async function profilesAPI(request, env) {
         )
         .bind(owner)
         .first();
-      return reply({ signedIn: true, profile });
+      return reply({ signedIn: true, profile, library: await videoLibraryScope(owner) });
     }
     if (request.method !== "GET") fail("method", 405);
     if (!route) {

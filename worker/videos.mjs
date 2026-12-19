@@ -1,3 +1,7 @@
+// A namespace for on-device metadata only. Never use it for authorization.
+async function videoLibraryScope(account) {
+  return account ? await digest("recordings:" + account) : "guest";
+}
 const videoLimit = 4 * 1024 ** 3;
 const singleVideoLimit = 24 * 1024 ** 2;
 const videoPartSize = 8 * 1024 ** 2;
@@ -17,12 +21,22 @@ async function videosAPI(r, env) {
     const guest = (r.headers.get("cookie") || "").match(
       /(?:^|;\s*)rally_guest=([a-f\d-]{36})(?:;|$)/i,
     )?.[1];
-    const owner = guest && uuid.test(guest) ? await digest(guest) : "";
+    const account = r.headers.get("oai-authenticated-user-id");
+    const owner = account ? "account:" + await digest(account)
+      : guest && uuid.test(guest) ? await digest(guest) : "";
     if (
       r.method === "POST" &&
       (!owner || r.headers.get("origin") !== url.origin)
     )
       fail("forbidden", 403);
+    // The original share remains manageable even if local storage is lost.
+    if (id === "mine" && !action && r.method === "GET") {
+      if (!owner) return reply({ items: [] });
+      const rows = await db.prepare(
+        "SELECT id,title,audience FROM videos WHERE owner=? AND audience IN ('public','unlisted') ORDER BY created DESC",
+      ).bind(owner).all();
+      return reply({ items: rows.results });
+    }
     if (!id) {
       if (r.method === "GET") {
         const rows = await db
@@ -35,6 +49,9 @@ async function videosAPI(r, env) {
       }
       if (r.method !== "POST") fail("method", 405);
       const v = await readBody(r);
+      // An upload form can outlive a sign-out or account change in another tab.
+      if (v.library !== undefined && v.library !== await videoLibraryScope(account))
+        fail("account_changed", 403);
       const title = string(v.title, 120, true);
       if (
         !videoTypes.includes(v.mime) ||
@@ -47,11 +64,13 @@ async function videosAPI(r, env) {
       )
         fail("invalid_video");
       const key = crypto.randomUUID();
-      const recovery = crypto.randomUUID();
+      // Only guest uploads need a bearer removal link. Accounts can manage
+      // their copies from any signed-in device, without a locally saved key.
+      const recovery = account ? null : crypto.randomUUID();
       const upload = v.bytes > singleVideoLimit ? await bucket.createMultipartUpload("clips/"+key) : null;
       try {
         await db.prepare("INSERT INTO videos(id,owner,title,duration,mime,bytes,created,transfer,recovery) VALUES(?,?,?,?,?,?,?,?,?)")
-          .bind(key,owner,title,v.duration,v.mime,v.bytes,Date.now(),upload?.uploadId ?? null,await digest(recovery)).run();
+          .bind(key,owner,title,v.duration,v.mime,v.bytes,Date.now(),upload?.uploadId ?? null,recovery ? await digest(recovery) : null).run();
       } catch(e) { if(upload)await upload.abort(); throw e; }
       return reply({id:key,recovery,partSize:upload ? videoPartSize : null},201);
     }
@@ -115,7 +134,7 @@ async function videosAPI(r, env) {
       const tags = body.tags.map((t) => {
         if (
           !t ||
-          !["winner", "fault", "rally", "error", "shot"].includes(t.kind) ||
+          !["winner", "fault", "rally", "error", "forced", "shot", "serve"].includes(t.kind) ||
           !Number.isInteger(t.at) ||
           t.at < 0 ||
           t.at > v.duration
@@ -125,7 +144,7 @@ async function videosAPI(r, env) {
         if (
           t.stroke !== undefined &&
           (!["unknown", "forehand", "backhand"].includes(t.stroke) ||
-            !["winner", "error", "shot"].includes(t.kind))
+            !["winner", "error", "forced", "shot"].includes(t.kind))
         )
           fail("invalid_video");
         return {
@@ -139,12 +158,10 @@ async function videosAPI(r, env) {
         fail("missing_video", 409);
       const sessionId = body.sessionId === undefined ? v.session_id : body.sessionId;
       if (sessionId !== null && !uuid.test(sessionId)) fail("invalid_session");
-      const account = r.headers.get("oai-authenticated-user-id");
-      const player = account ? "account:" + await digest(account) : owner;
       const result = await db.prepare(`UPDATE videos SET audience=?,tags=?,session_id=? WHERE id=? AND owner=?
         AND (? IS NULL OR EXISTS (SELECT 1 FROM court_sessions cs WHERE cs.id=? AND cs.cancelled=0
           AND (cs.host=? OR EXISTS (SELECT 1 FROM court_entries ce WHERE ce.session=cs.id AND ce.player=? AND ce.confirmed=1))))`)
-        .bind(body.audience, JSON.stringify(tags), sessionId, id, owner, sessionId, sessionId, player, player).run();
+        .bind(body.audience, JSON.stringify(tags), sessionId, id, owner, sessionId, sessionId, owner, owner).run();
       if (!result.meta.changes) fail("session_video_forbidden", 403);
       return reply({ id });
     }

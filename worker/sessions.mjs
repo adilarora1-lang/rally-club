@@ -23,18 +23,18 @@ function overlapsSlot(a,b) { return a.start < b.end && b.start < a.end; }
 
 async function sessionView(db, row, who, guest, signedIn) {
   const d = JSON.parse(row.details);
-  const {results} = await db.prepare("SELECT slot,player,name,confirmed FROM court_entries WHERE session=? ORDER BY seq").bind(row.id).all();
+  const {results} = await db.prepare("SELECT slot,player,name,confirmed,seq FROM court_entries WHERE session=? ORDER BY seq").bind(row.id).all();
   const host = row.host === who;
   const slots = d.slots.map((slot,i) => {
     const entries = results.filter(e=>e.slot === i);
     let waiting = 0;
-    const states = entries.map((e,j) => ({name:e.name, mine:e.player === who,
+    const states = entries.map((e,j) => ({name:e.name, entry:e.seq, mine:e.player === who,
       fromBrowser:signedIn && e.player === guest,
       status:e.confirmed ? "confirmed" : j < slot.capacity ? "offered" : "waiting",
       position:!e.confirmed && j >= slot.capacity ? ++waiting : 0}));
     const own = states.find(e=>e.mine) || states.find(e=>e.fromBrowser);
     return {...slot, id:i, open:Math.max(0,slot.capacity-entries.length), waiting,
-      closed:slot.start<=Date.now(), mine:own?.status || null, position:own?.position || 0,
+      closed:slot.start<=Date.now(), entry:own?.entry, mine:own?.status || null, position:own?.position || 0,
       guestEntry:!!own?.fromBrowser,
       ...(host ? {roster:states.map(({name,status,position})=>({name,status,position}))} : {})};
   });
@@ -46,6 +46,8 @@ async function courtSessionsAPI(r,db,who,guest,signedIn) {
   const parts = new URL(r.url).pathname.split("/").slice(3);
   if (!parts.length && r.method === "POST") {
     const v=await readBody(r, 24576), details=sessionDetails(v);
+    await checkRepeat(db,who,v,true);
+    if (typeof v.booked === "boolean") details.booked = v.booked;
     await db.prepare("INSERT INTO court_sessions(id,host,request_key,details) VALUES(?,?,?,?) ON CONFLICT(host,request_key) DO NOTHING")
       .bind(crypto.randomUUID(),who,v.requestKey,JSON.stringify(details)).run();
     return reply(await db.prepare("SELECT id FROM court_sessions WHERE host=? AND request_key=?").bind(who,v.requestKey).first(),201);
@@ -69,8 +71,19 @@ async function courtSessionsAPI(r,db,who,guest,signedIn) {
     if (!Number.isInteger(i) || !slots[i]) fail("invalid_session");
     const slot=slots[i], conflicts=slots.map((s,j)=>overlapsSlot(s,slot)?j:-1).filter(j=>j>=0);
     const overlapSql="SELECT 1 FROM court_entries WHERE session=? AND player IN (?,?) AND slot IN (" + conflicts.map(()=>"?").join(",") + ")";
-    if (action === "leave") {
-      await db.prepare("DELETE FROM court_entries WHERE session=? AND slot=? AND player=?").bind(id,i,who).run();
+    if (action === "decline") {
+      // A stale offer must never cancel a confirmed or newly rebooked place.
+      if (slot.start<=Date.now() || !Number.isInteger(v.entry)) fail("no_offer",409);
+      const result = await db.prepare(`DELETE FROM court_entries
+        WHERE session=? AND slot=? AND player=? AND confirmed=0 AND seq=?
+        AND EXISTS(SELECT 1 FROM court_sessions WHERE id=? AND cancelled=0)
+        AND seq IN (SELECT seq FROM court_entries WHERE session=? AND slot=? ORDER BY seq LIMIT ?)`)
+        .bind(id,i,who,v.entry,id,id,i,slot.capacity).run();
+      if (!result.meta.changes) fail("no_offer",409);
+    } else if (action === "leave") {
+      const result = await db.prepare("DELETE FROM court_entries WHERE session=? AND slot=? AND player=? AND (? IS NULL OR seq=?)")
+        .bind(id,i,who,v.entry ?? null,v.entry ?? null).run();
+      if (v.entry !== undefined && !result.meta.changes) fail("no_offer",409);
     } else if (action === "claim") {
       if (!signedIn) fail("sign_in",401);
       const result=await db.prepare("UPDATE court_entries SET player=? WHERE session=? AND slot=? AND player=? AND NOT EXISTS(" + overlapSql + ")")
@@ -87,10 +100,10 @@ async function courtSessionsAPI(r,db,who,guest,signedIn) {
           .bind(id,i,who,name,id,i,slot.capacity,id,id,who,guest,...conflicts).run();
         if (!result.meta.changes && !await db.prepare("SELECT 1 FROM court_entries WHERE session=? AND slot=? AND player=?").bind(id,i,who).first()) fail("overlap_or_closed",409);
       } else {
-        const result=await db.prepare(`UPDATE court_entries SET confirmed=1 WHERE session=? AND slot=? AND player=?
+        const result=await db.prepare(`UPDATE court_entries SET confirmed=1 WHERE session=? AND slot=? AND player=? AND (? IS NULL OR seq=?)
           AND EXISTS(SELECT 1 FROM court_sessions WHERE id=? AND cancelled=0)
           AND seq IN (SELECT seq FROM court_entries WHERE session=? AND slot=? ORDER BY seq LIMIT ?)`)
-          .bind(id,i,who,id,id,i,slot.capacity).run();
+          .bind(id,i,who,v.entry ?? null,v.entry ?? null,id,id,i,slot.capacity).run();
         if (!result.meta.changes) fail("no_offer",409);
       }
     } else fail("not_found",404);

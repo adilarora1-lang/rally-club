@@ -142,11 +142,15 @@ async function snapshot(db, id, who, guest, signedIn) {
 async function discover(db, params) {
   const conditions = ["visibility='public'", "cancelled=0", "starts>?", "remaining>0"];
   const values = [Date.now()];
-  for (const key of ["format", "date"]) {
-    if (params.get(key)) {
-      conditions.push(`json_extract(event, '$.${key}')=?`);
-      values.push(params.get(key));
-    }
+  if (params.get("format")) {
+    conditions.push("json_extract(event,'$.format')=?");
+    values.push(params.get("format"));
+  }
+  const dates = params.getAll("date").filter(Boolean);
+  if (dates.length > 2) fail("invalid_event");
+  if (dates.length) {
+    conditions.push("json_extract(event,'$.date') IN (" + dates.map(()=>"?").join(",") + ")");
+    values.push(...dates);
   }
   if (params.get("level")) {
     const n = tennisLevel(params.get("level"));
@@ -180,25 +184,48 @@ async function discover(db, params) {
   return { items, next: results.length > limit ? last.starts + "," + last.id : null };
 }
 async function personalGames(db, who, guest) {
-  const { results } = await db.prepare(`
-    SELECT id,json_extract(event,'$.station') AS station,json_extract(event,'$.date') AS date,
-      json_extract(event,'$.hour') AS hour,cancelled,
-      CASE WHEN host IN (?,?) THEN 'host' ELSE 'player' END AS role
-    FROM games WHERE host IN (?,?) OR id IN (SELECT game FROM bookings WHERE guest IN (?,?))
-    ORDER BY starts,id`).bind(who, guest, who, guest, who, guest).all();
+  // Return only the caller's bookings. Never include a roster, guest ID or invitation key.
+  const games = await db.prepare(`SELECT id,event,cancelled,host FROM games
+    WHERE host IN (?,?) OR id IN (SELECT game FROM bookings WHERE guest IN (?,?))`)
+    .bind(who,guest,who,guest).all();
+  const items = games.results.map(row => ({
+    ...JSON.parse(row.event), id:row.id, cancelled:!!row.cancelled,
+    role:row.host === who || row.host === guest ? "host" : "player",
+  }));
   const sessions = await db.prepare(`SELECT id,details,host,cancelled,
-      (SELECT json_group_array(slot) FROM court_entries WHERE session=court_sessions.id AND player IN (?,?)) AS mine
-    FROM court_sessions WHERE host IN (?,?) OR id IN (SELECT session FROM court_entries WHERE player IN (?,?))`).bind(who,guest,who,guest,who,guest).all();
-  for (const s of sessions.results) {
-    const d=JSON.parse(s.details), host=s.host===who || s.host===guest;
-    const choices=host ? d.slots : JSON.parse(s.mine).map(i=>d.slots[i]);
-    if (!choices.length) continue;
-    choices.sort((a,b)=>a.start-b.start);
-    const next=choices.find(slot=>slot.start>Date.now()) || choices[choices.length-1];
-    results.push({id:s.id,session:true,station:d.title,date:d.date,hour:next.hour,cancelled:s.cancelled,role:host?"host":"session"});
+    (SELECT json_group_array(json_object('slot',e.slot,'confirmed',e.confirmed,
+      'browser',e.player<>?, 'entry',e.seq,
+      'ahead',(SELECT COUNT(*) FROM court_entries q
+        WHERE q.session=e.session AND q.slot=e.slot AND q.seq<e.seq)))
+      FROM court_entries e WHERE e.session=court_sessions.id AND e.player IN (?,?)) AS mine
+    FROM court_sessions WHERE host IN (?,?) OR id IN
+      (SELECT session FROM court_entries WHERE player IN (?,?))`)
+    .bind(who,who,guest,who,guest,who,guest).all();
+  for (const row of sessions.results) {
+    const d = JSON.parse(row.details), host = row.host === who || row.host === guest;
+    const entries = JSON.parse(row.mine).sort((a,b) => a.browser-b.browser);
+    const slots = d.slots.flatMap((slot,id) => {
+      const e = entries.find(x => x.slot === id);
+      if (!host && !e) return [];
+      const mine = !e ? null : e.confirmed ? "confirmed" : e.ahead < slot.capacity ? "offered" : "waiting";
+      return [{...slot,id,mine,entry:e?.entry,guestEntry:!!e?.browser,
+        position:mine === "waiting" ? e.ahead-slot.capacity+1 : 0}];
+    }).sort((a,b) => a.start-b.start);
+    if (!slots.length) continue;
+    const next = slots.find(s => s.end > Date.now()) || slots.at(-1);
+    items.push({...d,slots,id:row.id,session:true,station:d.title,hour:next.hour,
+      starts:next.start,cancelled:!!row.cancelled,role:host ? "host" : "session"});
   }
-  results.sort((a,b)=>(a.date+a.hour).localeCompare(b.date+b.hour));
-  return { items: results };
+  return {items:items.sort((a,b) => a.starts-b.starts), signedIn:who !== guest};
+}
+async function checkRepeat(db, who, v, session = false) {
+  if (v.repeatOf === undefined) return;
+  if (!uuid.test(v.repeatOf) || v.confirmed !== true || typeof v.booked !== "boolean" ||
+      (session ? v.visibility !== "unlisted" : !["public","unlisted"].includes(v.visibility)))
+    fail("invalid_event");
+  const query = session ? "SELECT host FROM court_sessions WHERE id=?" : "SELECT host FROM games WHERE id=?";
+  const source = await db.prepare(query).bind(v.repeatOf).first();
+  if (source?.host !== who) fail("forbidden",403);
 }
 async function claimGame(db, id, who, guest) {
   // Transfer the host first so a player who already joined from another device
@@ -249,6 +276,7 @@ export async function gamesAPI(r, env) {
       const v = await readBody(r),
         game = validate(v),
         id = crypto.randomUUID();
+      await checkRepeat(db,who,v);
       await db
         .prepare(
           "INSERT INTO games(id,host,request_key,event,starts,capacity,visibility) VALUES(?,?,?,?,?,?,?) ON CONFLICT(host,request_key) DO NOTHING",
