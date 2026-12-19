@@ -71,6 +71,34 @@
       "when": 1796644158660,
       "tag": "0009_wild_luke_cage",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797680441671,
+      "tag": "0010_regular_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797680831446,
+      "tag": "0011_group_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797681542809,
+      "tag": "0012_session_places",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797681550213,
+      "tag": "0013_player_discovery",
+      "breakpoints": true
     }
   ]
 }
