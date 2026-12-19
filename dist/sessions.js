@@ -12,9 +12,9 @@ function sessionSlotForm() {
     sessionField(txt("レベル","Level"),'<select name="level">'+options([["",txt("すべてのレベル","All levels")],...levelOptions()],"")+'</select>')+
     '</div>'+sessionAction("remove-slot",txt("この枠を削除","Remove slot"),"small")+'</fieldset>';
 }
-function sessionCreatePage() {
-  return heading(txt("合同練習を募集","Create a shared session"),meta(txt("複数のコートと時間帯を1つのリンクで募集できます。","Invite everyone with one link. Each player picks a court and time.")))+
-    '<div class="actions">'+link(txt("キャンセル待ちのデモを見る","Try the waitlist demo"),"session/demo","link")+'</div><form id="session-create" class="card pad stack" data-key="'+crypto.randomUUID()+'"><div class="grid2">'+
+function sessionCreatePage(repeat = false) {
+  return (repeat ? "" : heading(txt("合同練習を募集","Create a shared session"),meta(txt("複数のコートと時間帯を1つのリンクで募集できます。","Invite everyone with one link. Each player picks a court and time.")))+
+    '<div class="actions">'+link(txt("キャンセル待ちのデモを見る","Try the waitlist demo"),"session/demo","link")+'</div>')+'<form id="session-create" class="card pad stack" data-key="'+crypto.randomUUID()+'"><div class="grid2">'+
     sessionField(txt("練習会名","Session name"),'<input name="title" required maxlength="80">')+
     sessionField(txt("開催日","Session date"),'<input type="date" name="date" min="'+tokyoToday()+'" value="'+defaultGameDate()+'" required>')+
     sessionField(txt("会場","Venue"),'<input name="venue" required maxlength="80">')+
@@ -22,7 +22,20 @@ function sessionCreatePage() {
     '</div>'+sessionField(txt("集合場所・連絡事項","Meeting point or instructions"),'<input name="meeting" maxlength="160">')+
     '<h2>'+txt("コートと時間帯","Courts and times")+'</h2>'+meta(txt("主催者の分も予約する場合は、公開後に自分で参加してください。","Places are available to book. If you’re playing, reserve your own place after publishing."))+
     '<div id="session-fields" class="stack">'+sessionSlotForm()+'</div><div class="actions">'+sessionAction("add-slot",txt("コート枠を追加","Add another court or time"))+
-    '<button class="btn primary">'+txt("招待リンクを作成","Create invitation link")+'</button></div><p role="status"></p></form>';
+    '</div>'+(repeat ? repeatChecks(true) : "")+'<div class="actions"><button class="btn primary">'+txt("招待リンクを作成","Create invitation link")+'</button></div><p role="status"></p></form>';
+}
+function repeatSession(s) {
+  if (!s.host) return;
+  block(txt("練習会を再募集","Repeat session"),sessionCreatePage(true));
+  const form = $("#session-create");
+  fillRepeat(form,s,["title","venue","hostName","meeting"]);
+  const fields = form.querySelector("#session-fields");
+  fields.innerHTML = s.slots.map(() => sessionSlotForm()).join("");
+  [...fields.children].forEach((fieldset,i) => {
+    const slot = s.slots[i];
+    for (const input of fieldset.querySelectorAll("[name]"))
+      input.value = input.name === "duration" ? (slot.end-slot.start)/60000 : slot[input.name];
+  });
 }
 const sessionLabels = () => ({
   confirmed:txt("参加確定","Confirmed"), waiting:txt("キャンセル待ち","Waitlisted"),
@@ -39,7 +52,9 @@ function sessionSlotCard(s,slot) {
   if (!closed) {
     if (slot.guestEntry) controls=sessionAction("claim",txt("アカウントに追加","Link my booking"),"primary",slot.id);
     else if (mine) controls=(mine==="offered"?sessionAction("accept",txt("参加を確定","Accept place"),"primary",slot.id):"")+
-      sessionAction("leave",mine==="confirmed"?txt("参加を取り消す","Cancel my place"):txt("順番を辞退","Leave waitlist"),"small",slot.id);
+      sessionAction(mine==="offered" && slot.entry ? "decline" : "leave",
+        mine==="confirmed" ? txt("自分の参加を取り消す","Cancel my place") :
+          mine==="offered" ? txt("辞退する","Decline") : txt("順番を辞退","Leave waitlist"),"small",slot.id);
     else if (busy) controls=meta(txt("この時間帯は他の枠を選択済みです。変更するには先にその枠を取り消してください。","You have another slot at this time. Leave it first to switch."));
     else controls=sessionAction("join",slot.open?txt("この枠に参加","Reserve a place"):txt("キャンセル待ちに登録","Join waitlist"),"primary",slot.id);
   }
@@ -48,7 +63,7 @@ function sessionSlotCard(s,slot) {
       (e.position?" #"+e.position:"")+'</li>').join("")+'</ol></details>' : "";
   return '<article class="card pad stack sessionChoice" data-court-slot="'+slot.id+'"><div class="spread wrap"><h3>'+esc(slot.court)+'</h3><strong class="slotBadge">'+line+
     '</strong></div><strong>'+slot.hour+'–'+end+nextDay+'</strong>'+meta((slot.level?lvl(slot.level):txt("全レベル","All levels"))+" · ¥"+slot.fee.toLocaleString()+" · "+
-    txt("定員 "+slot.capacity,slot.capacity+" places")+" · "+txt("待ち "+slot.waiting+"人",slot.waiting+" waiting"))+
+    txt("定員 "+slot.capacity,slot.capacity+(slot.capacity===1?" place":" places"))+" · "+txt("待ち "+slot.waiting+"人",slot.waiting+" waiting"))+
     '<div class="actions">'+controls+'</div>'+roster+'</article>';
 }
 // An isolated example uses the live court card. Its scripted transitions stay
@@ -122,17 +137,34 @@ async function reloadCourtSession(el) {
     if (!el.querySelector(".sessionChoices")) el.innerHTML=meta(sessionMessage(e))+sessionAction("refresh",txt("再読み込み","Retry"));
   }
 }
+// Keep the live region tied to the slot whose join it acknowledged. Polls
+// may change that slot even if the current player has not taken an action.
+function updateSessionFeedback(feedback, session) {
+  const slot = session.slots[feedback.dataset.joinedSlot];
+  if (!slot) return;
+  const text = session.cancelled || slot.closed || !slot.mine ? "" :
+    sessionLabels()[slot.mine] + (slot.position ? " #" + slot.position : "");
+  if (!text) delete feedback.dataset.joinedSlot;
+  if (feedback.textContent !== text) feedback.textContent = text;
+}
 function drawCourtSession(el,s) {
+  el._session=s;
   const url=location.origin+location.pathname+"?outing="+s.id;
   if (!el.querySelector(".sessionChoices")) {
     el.innerHTML=heading(esc(s.title),meta(dayLabel(s.date)+" · "+esc(s.venue)+" · "+txt("主催","Host")+" "+esc(s.hostName)))+
+      (typeof s.booked === "boolean" ? meta(s.booked ? txt("コート確保済","Court booked") : txt("コート未定","Court pending")) : "")+
       (s.meeting?'<p>'+esc(s.meeting)+'</p>':"")+
       '<div class="actions"><a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://social-plugins.line.me/lineit/share?url='+encodeURIComponent(url)+'">'+
-      txt("LINEで共有","Share on LINE")+'</a>'+sessionAction("copy",txt("招待リンクをコピー","Copy invite link"))+'</div><section class="section stack"><h2>'+txt("コートと時間を選ぶ","Pick a court and time")+
+      txt("LINEで共有","Share on LINE")+'</a>'+sessionAction("copy",txt("招待リンクをコピー","Copy invite link"))+
+      '<span class="repeatSession"></span>'+'</div><section class="section stack"><h2>'+txt("コートと時間を選ぶ","Pick a court and time")+
       '</h2>'+meta(txt("満員の場合は先着順でキャンセル待ちになります。空きが出たら、このページで参加を確定してください。","If a slot fills up, you join its waitlist in order. Reopen this link to check your position and accept an offered place."))+
       sessionField(txt("主催者に表示する名前","Name for the host"),'<input id="session-player" maxlength="40" autocomplete="nickname" value="'+esc(currentPlayer?.name || "")+'">')+
       '<p role="status" class="sessionFeedback"></p><div class="sessionChoices"></div><div class="sessionManage actions"></div></section><section class="section stack"><h2>'+txt("練習会の動画","Session footage")+'</h2><div class="sessionVideos stack"></div></section>';
   }
+  const repeat=el.querySelector(".repeatSession");
+  if (s.host && !repeat.firstChild) repeat.innerHTML=sessionAction("repeat",txt("この練習会を再募集","Repeat session"));
+  if (!s.host) repeat.replaceChildren();
+  updateSessionFeedback(el.querySelector(".sessionFeedback"), s);
   const choices=el.querySelector(".sessionChoices"), html=(s.cancelled?'<h3>'+txt("練習会は中止です","Session cancelled")+'</h3>':"")+s.slots.map(slot=>sessionSlotCard(s,slot)).join("");
   if (el._slotHtml!==html) {
     const opened=[...choices.querySelectorAll("details[open]")].map(d=>d.dataset.roster);
@@ -145,7 +177,7 @@ function drawCourtSession(el,s) {
       ? sessionAction("review-video",txt("試合動画を追加","Add match footage")) : "");
   if (el._videoHtml!==videoHtml) {el.querySelector(".sessionVideos").innerHTML=videoHtml;el._videoHtml=videoHtml;}
   const manage=el.querySelector(".sessionManage");
-  const buttons=(s.host && !s.cancelled ? sessionAction("cancel",txt("練習会を中止","Cancel session"),"small"):"")+
+  const buttons=(s.host && !s.cancelled ? sessionAction("cancel",txt("練習会全体を中止","Cancel for everyone"),"small"):"")+
     (s.guestHost ? sessionAction("claim-host",txt("主催権をアカウントに追加","Link session to my account")):"")+
     (!s.signedIn ? '<a class="link" target="_top" href="/signin-with-chatgpt?return_to='+encodeURIComponent("/#session/"+s.id)+'">'+txt("他の端末でも管理するにはログイン","Sign in to manage across devices")+'</a>':"");
   if(el._manageHtml!==buttons){manage.innerHTML=buttons;el._manageHtml=buttons;}
@@ -160,8 +192,10 @@ document.addEventListener("submit",async e=>{
   const button=f.querySelector("button:not([type])");if(button.disabled)return;button.disabled=true;
   try {
     await liveFetch("session");
-    const result=await liveFetch("sessions",{title:val.title,date:val.date,venue:val.venue,meeting:val.meeting,hostName:val.hostName,requestKey:f.dataset.key,slots});
-    go("session/"+result.id);
+    const result=await liveFetch("sessions",{title:val.title,date:val.date,venue:val.venue,meeting:val.meeting,hostName:val.hostName,requestKey:f.dataset.key,slots,
+      repeatOf:f.dataset.repeat,confirmed:!!val.confirmed,visibility:"unlisted",
+      booked:f.dataset.repeat ? val.courtStatus==="booked" : undefined});
+    if (f.isConnected && (!f.dataset.repeat || $("#dialog").open)) closeAndGo("session/"+result.id);
   } catch(err){f.querySelector("[role=status]").textContent=sessionMessage(err);}
   finally{button.disabled=false;}
 });
@@ -172,6 +206,7 @@ document.addEventListener("click",async e=>{
   if(action==="add-slot"){if(fields.children.length<40) {fields.insertAdjacentHTML("beforeend",sessionSlotForm());fields.lastElementChild.querySelector("input").focus();}return;}
   if(action==="remove-slot"){if(fields.children.length>1)b.closest("fieldset").remove();return;}
   const el=b.closest("#court-session");if(!el || el.dataset.saving)return;
+  if(action==="repeat"){repeatSession(el._session);return;}
   if(action==="review-video"){studioUpload(false,el.dataset.id);return;}
   if(action==="refresh"){reloadCourtSession(el);return;}
   if(action==="copy"){
@@ -179,13 +214,22 @@ document.addEventListener("click",async e=>{
     try{await navigator.clipboard.writeText(url);toast(txt("コピーしました","Invitation copied"));}catch{block(txt("招待リンク","Invitation link"),'<input readonly onclick="this.select()" value="'+esc(url)+'">');}return;
   }
   const input=el.querySelector("#session-player"),feedback=el.querySelector(".sessionFeedback");
-  if(action==="join" && !input.value.trim()){feedback.textContent=txt("表示名を入力してください。","Enter your name to reserve or join the waitlist.");input.focus();return;}
+  if(action==="join" && !input.value.trim()){delete feedback.dataset.joinedSlot;feedback.textContent=txt("表示名を入力してください。","Enter your name to reserve or join the waitlist.");input.focus();return;}
+  if (action==="leave" || action==="decline") {
+    const s=el._session, slot=s.slots[Number(b.dataset.slot)];
+    if (!confirm(b.textContent+"?\n"+[dayLabel(s.date),timeRange(slot.start,slot.end),s.venue,slot.court].join(" · "))) return;
+  }
   if(action==="cancel" && !confirm(txt("この練習会を中止しますか？","Cancel this session for everyone?")))return;
+  delete feedback.dataset.joinedSlot;
   el.dataset.saving="1";++sessionVersion;b.disabled=true;
   try{
-    const s=await liveFetch("sessions/"+el.dataset.id+"/"+action,{slot:Number(b.dataset.slot),name:input.value.trim()});
-    if(el.isConnected){drawCourtSession(el,s);const slot=s.slots[Number(b.dataset.slot)];
-      feedback.textContent=action==="join" && slot?sessionLabels()[slot.mine]+(slot.position?" #"+slot.position:""):txt("更新しました","Updated");}
+    const index=Number(b.dataset.slot);
+    const s=await liveFetch("sessions/"+el.dataset.id+"/"+action,{slot:index,entry:el._session.slots[index]?.entry,name:input.value.trim()});
+    if (el.isConnected) {
+      if (action === "join") feedback.dataset.joinedSlot = b.dataset.slot;
+      else feedback.textContent = txt("更新しました","Updated");
+      drawCourtSession(el, s);
+    }
   }catch(err){if(el.isConnected)feedback.textContent=sessionMessage(err);}
   finally{delete el.dataset.saving;b.disabled=false;if(el.isConnected)reloadCourtSession(el);}
 });

@@ -94,6 +94,20 @@ function showInvites() {
     '<div class="stack">' + fields + "</div>",
   );
 }
+function reviewInvitation(form, raw) {
+  let url;
+  try {url = new URL(raw.trim());} catch {}
+  const [path,query] = (url?.hash || "").split("?");
+  const params = new URLSearchParams(query);
+  const id = path.split("/")[1];
+  if (url?.origin === location.origin && url.pathname === "/" && path === "#season/"+id &&
+      liveGamePattern.test(id) && /^[0-7]$/.test(params.get("seat")) && liveGamePattern.test(params.get("invite"))) {
+    go("season/"+id+"?seat="+params.get("seat")+"&invite="+params.get("invite"));
+    return;
+  }
+  form.querySelector("[role=alert]").textContent = txt("主催者から届いた、このサイトの選手専用リンクを貼り付けてください。","Paste your personal player link for this site. Ask the organiser if you only have a standings link.");
+  form.elements.invitation.focus();
+}
 function sharedSeasonPage() {
   const id = currentSharedId();
   if (!liveGamePattern.test(id || "")) return emptyPage();
@@ -109,7 +123,7 @@ function sharedSeasonPage() {
   if (match) return matchPage(match);
   const seat = Number(qs().get("seat"));
   const invitation =
-    qs().has("invite") && l.people[seat] !== undefined
+    !view.player && qs().has("seat") && liveGamePattern.test(qs().get("invite")) && l.people[seat] !== undefined
       ? '<section class="card pad stack"><h2>' +
         esc(l.people[seat]) +
         " · " +
@@ -121,7 +135,7 @@ function sharedSeasonPage() {
           "primary",
         ) +
         "</section>"
-      : "";
+      : !view.player && !view.organizer ? meta(txt("観戦用のページです。参加には主催者からの選手専用リンクが必要です。","Viewing only. Ask the organiser for your personal player link to join.")) : "";
   const round = Number(state.round || 1);
   return (
     heading(
@@ -138,7 +152,7 @@ function sharedSeasonPage() {
     "</h2>" +
     table(l) +
     '<div class="actions">' +
-    btn(txt("招待リンク", "Invite link"), "invite") +
+    btn(view.organizer ? txt("選手を招待", "Invite players") : txt("順位表を共有", "Share standings"), "invite") +
     '</div></section><section class="card pad stack"><h2>' +
     txt("試合日程", "Fixtures") +
     '</h2><label class="field">' +

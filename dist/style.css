@@ -150,17 +150,21 @@ h3 {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 18px;
+  white-space:nowrap;
+  gap:14px;
 }
 .langs {
-  gap: 4px;
+  flex-wrap:nowrap;
+  gap:0;
 }
 .langs button {
+  min-width:44px;
+  min-height:44px;
   font: 700 14px var(--body);
   padding: 5px;
   color: var(--muted);
 }
-.langs .on {
+.langs [aria-pressed="true"] {
   color: var(--green);
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -243,7 +247,7 @@ h3 {
 .hero {
   margin-top: 24px;
   display: grid;
-  grid-template-columns: 0.91fr 1.2fr;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.12fr);
   border-radius: 12px;
   overflow: hidden;
   background: var(--green);
@@ -259,13 +263,26 @@ h3 {
   min-height: 396px;
 }
 .heroTitle {
-  font: 800 clamp(3.5rem, 5.65vw, 6rem) / 0.94 var(--display);
-  letter-spacing: -0.035em;
+  font: 800 clamp(2.75rem, 4.4vw, 4.2rem)/1 var(--display);
+  text-wrap:balance;
 }
-.heroTitle.ja {
-  font: 800 clamp(2.45rem, 4.05vw, 4rem) / 1.25 var(--body);
-  letter-spacing: -0.055em;
+:lang(ja).heroTitle {
+  font: 800 clamp(2rem, 3.45vw, 3.3rem)/1.25 var(--body);
 }
+.heroActions {
+  display:grid;
+  width:100%;
+  gap:10px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.heroActions .lime {
+  grid-column:1/-1;
+  font-size:1.08rem;
+  justify-content:space-between;
+  min-height:50px;
+}
+.heroActions .lime span {font-size:1.35rem}
+.heroActions .ghost {padding-inline:5px}
 .heroText p {
   margin: 20px 0 26px;
   color: #d5e5dc;
@@ -711,38 +728,23 @@ button svg {
     height: 30px;
   }
   .top .tools .btn {
-    min-height: 36px;
-    padding: 7px 11px;
-    font-size: 0.84rem;
+    padding:7px 10px;
+    font-size:0.85rem;
   }
-  .top .tools {
-    gap: 6px;
-  }
+  .top .tools {gap:8px}
   .hero {
     margin-top: 14px;
     grid-template-columns: 1fr;
   }
   .heroText {
     min-height: 0;
-    padding: 25px;
+    padding:clamp(16px,5.5vw,26px);
   }
-  .heroTitle.ja {
-    font-size: 2.5rem;
-  }
-  .heroText p {
-    margin: 13px 0 18px;
-  }
-  .photo {
-    height: clamp(160px, 43vw, 250px);
-    min-height: 0;
-  }
-  .heroTitle {
-    font-size: 3.8rem;
-  }
-  .hero .actions .btn {
-    min-height: 40px;
-    font-size: 0.9rem;
-  }
+  .heroTitle {font-size:clamp(1.9rem,9vw,3.2rem)}
+  :lang(ja).heroTitle {font-size:clamp(1.65rem,7.6vw,2.6rem)}
+  .heroText p {margin:12px 0 18px;font-size:0.96rem}
+  .heroActions {gap:8px;font-size:0.91rem}
+  .photo {height:clamp(136px,42vw,250px);min-height:0}
   .twocol,
   .review {
     grid-template-columns: 1fr;
@@ -779,7 +781,7 @@ button svg {
   }
   .bottom {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5,minmax(0,1fr));
     position: fixed;
     inset: auto 0 0;
     z-index: 4;
@@ -804,7 +806,7 @@ button svg {
     padding: 1px 12px;
   }
   body {
-    padding-bottom: 60px;
+    padding-bottom: calc(66px + env(safe-area-inset-bottom));
   }
   #toast {
     bottom: 76px;
@@ -845,19 +847,10 @@ button svg {
   }
 }
 
-.heroTitle.ja {
-  font-size: clamp(2.2rem, 3.3vw, 3.3rem);
-  line-height: 1.25;
-}
-#consentrow[hidden] {
-  display: none;
-}
-@media (max-width: 720px) {
-  .heroTitle.ja {
-    font-size: clamp(2.05rem, 8.7vw, 2.65rem);
-  }
-}
+#consentrow[hidden] {display:none}
+
 .gamecards {
+  margin-top:16px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 15px;
@@ -886,8 +879,8 @@ button svg {
   }
   .gamecard {
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 2px 10px;
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:2px 10px;
     padding: 14px;
   }
   .gamecard > .spread:first-child {
@@ -907,7 +900,8 @@ button svg {
     border: 0;
     gap: 6px;
     flex-wrap: wrap;
-    justify-content: end;
+    flex-direction:column;
+    justify-content:center;
   }
   .gameTime {
     font-size: 1.65rem;
@@ -929,14 +923,6 @@ button svg {
   overflow-wrap: anywhere;
 }
 
-.heroRail {margin-top:24px}
-.railControls {display:flex;gap:4px;padding:3px;width:fit-content;border:1px solid var(--line);border-radius:30px;margin-bottom:10px}
-.railControls button {font:inherit;font-weight:650;min-height:38px;padding:6px 18px;border-radius:24px;color:var(--green)}
-.railControls button[aria-pressed="true"] {background:var(--green);color:white}
-.heroTrack {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px}
-.heroTrack::-webkit-scrollbar {display:none}
-.heroTrack>.hero {flex:0 0 100%;min-width:0;margin:0;scroll-snap-align:start}
-.videoPhoto {background-image:url("assets/video-hero.jpg");background-position:center}
 .studioIntro,.statStrip,.tagList>div {display:flex;align-items:center;justify-content:space-between;gap:14px}
 .studioIntro {background:#edf3e9;flex-wrap:wrap}
 .studioGrid {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:start}
@@ -951,7 +937,7 @@ button svg {
 .momentComment p {margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 #review-room h1,.studioIntro h2,.listrow a {overflow-wrap:anywhere}
 #review-room video {background:#132e25}
-@media(max-width:760px){.studioGrid {grid-template-columns:1fr}.heroRail {margin-top:14px}.bottom {grid-template-columns:repeat(5,1fr)}.railControls button {min-height:40px}.statStrip>div {padding-right:12px}}
+@media(max-width:760px){.studioGrid {grid-template-columns:1fr}.statStrip>div {padding-right:12px}}
 .studioScreen {position:relative}
 #pose-trace {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 #match-progress progress {display:block;width:100%;height:.6rem;margin-top:.6rem;accent-color:var(--green)}
@@ -965,17 +951,71 @@ button svg {
 .reviewModes {display:flex;flex-wrap:wrap;gap:6px}.reviewModes button[aria-pressed=true]{background:#123f32;color:white}.reviewTools [hidden]{display:none!important}
 .gameOverview {border-left:5px solid #92ad38}.gameOverview h2,.studioGrid h1,.table th {overflow-wrap:anywhere}.studioGrid .stack,.reviewTools {min-width:0}
 
-#game-filters, .sampleGames {border-block:1px solid var(--line)}
-#game-filters summary,.sampleGames summary {padding:14px 0;cursor:pointer;font-weight:650;color:var(--green);overflow-wrap:anywhere}
-#game-filters form {padding:0 0 16px}
-.sampleGames {margin-top:12px}
-@media(max-width:600px){
-  #filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
-  #filters .field:first-child {grid-column:1/-1}
-  #filters .field,#filters .field input,#filters .field select {min-width:0;width:100%}
-  #filters .btn {min-height:44px}
+.sampleGames {border-block:1px solid var(--line);margin-top:16px}
+.sampleGames summary {padding:14px 0;cursor:pointer;font-weight:650;color:var(--green)}
+.filterGrid {display:grid;grid-template-columns:1.3fr 1.1fr 1fr 1fr 1fr auto;align-items:end;gap:12px}
+.filterGrid .field,.field input,.field select,.field textarea {min-width:0;width:100%}
+.filterGrid .field input,.filterGrid .field select {min-height:44px}
+.results>p {margin-bottom:12px;overflow-wrap:anywhere}
+.gameEmpty {display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--soft);padding:16px;border-radius:10px}
+.games .row .btn {flex:none}
+.gameTitle,.gamecard h3,.gamecard .meta,.pageTop h1,.listrow {overflow-wrap:anywhere}
+.invitePanel {background:var(--soft);align-self:start}
+#invite-error {color:#953622}
+#invite-error:empty {display:none}
+#video-hint p + p {margin-top:8px;font-weight:650}
+.reviewHero .stack {text-shadow:0 1px 4px #123f32}
+.repeatChecks {border:1px solid var(--line);border-radius:10px;min-width:0;padding:14px}
+.repeatChecks legend {font-weight:700}
+.checkLine {display:flex;align-items:flex-start;gap:8px}
+.checkLine input {flex:none;width:20px;height:20px}
+.top .btn,.accountNav,.small,.chips .chip,.x {min-height:44px}
+.accountNav {display:inline-flex;align-items:center;justify-content:center;min-width:44px}
+.x {min-width:44px}
+@media(max-width:1100px) {
+  .top {gap:12px;padding-inline:16px}
+  .top nav {gap:14px;white-space:nowrap}
+  .top .tools {gap:6px}
+  .top .brand {font-size:24px;gap:5px}
+  .filterGrid {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
-.pageTop:has([data-a="postgame"]){display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+@media(min-width:721px) and (max-width:900px) {
+  .top .brand span {display:none}
+  .top nav {gap:10px}
+  .top nav a {font-size:0.86rem}
+  .heroText {padding:20px;min-height:342px}
+  .heroActions {font-size:0.88rem}
+}
+@media(max-width:720px) {
+  html {scroll-padding-bottom:78px}
+  .top {gap:5px;padding-inline:12px}
+  .top .brand {font-size:21px}
+  .top .brand img {width:28px;height:28px}
+  .top .tools {gap:5px}
+  .accountNav {font-size:0.84rem}
+  .filterGrid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #filters .chips {display:grid;grid-template-columns:auto auto auto;gap:5px}
+  #filters .chip {padding-inline:4px;font-size:0.82rem}
+  .field input,.field select,.field textarea {font-size:16px}
+  .bottom a {min-height:44px;font-size:0.75rem}
+  .reviewHero {background-image:linear-gradient(90deg,#0c2d23f5,#0c2d2399),url("assets/video-hero.jpg")}
+  .reviewHero h2 {font-size:1.75rem;line-height:1.2}
+  .pageTop {padding:15px 0}
+  .pageTop h1 {font-size:1.9rem}
+  #modal {padding:16px}
+  #modal h2 {font-size:1.35rem}
+  .sectionhead {gap:8px}
+}
+@media(max-width:369px) {
+  .top .brand span {display:none}
+  .top .tools {gap:10px}
+  .heroActions {font-size:0.83rem}
+  .heroActions .btn {padding-inline:4px}
+  .heroActions .lime {padding-inline:12px}
+  .bottom a {font-size:0.72rem}
+  #filters.card {padding:12px}
+  #filters .chip {font-size:0.77rem}
+}
 .bookingList {margin:0 0 20px}
 .bookingList summary {padding:12px 0;cursor:pointer}
 
@@ -992,3 +1032,37 @@ button svg {
 .demoPlayers { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0; margin: 0; }
 .demoPlayers li { border: 1px solid #cddbd3; border-radius: 2rem; padding: .4rem .9rem; }
 .demoPlayers .demoLast { background: #edf4dd; font-weight: 700; }
+
+.scheduleGroup, .scheduleEmpty {margin:24px 0}
+.scheduleGroup h2, .scheduleEmpty h2 {margin-bottom:12px}
+.scheduleCard {margin-bottom:12px;overflow-wrap:anywhere}
+.scheduleCard.next {background:#f2f7ed;border-left:5px solid #418057}
+.scheduleCard.offer {background:#fbfdea;border-left:5px solid #a9bd27}
+.scheduleCard h3 {font-size:1.45rem;margin:8px 0 4px}
+.scheduleSlot {margin:12px 0;border-top:1px solid #cad6cd;padding-top:10px}
+.scheduleSlot .spread {gap:6px}
+.scheduleSlot .meta {margin:5px 0}
+.scheduleSlot a {display:inline-flex;align-items:center;min-height:44px}
+.bookingList summary {cursor:pointer;font-weight:700}
+
+.leaguecard h2 {font-size:clamp(1.18rem,2.2vw,2rem)}
+:lang(ja) .leaguecard h2 {word-break:keep-all;overflow-wrap:anywhere}
+
+#my-live-games > .link {display:inline-flex;align-items:center;min-height:44px}
+.repeatSession:empty {display:none}
+@media (max-width:399px) {
+  .top .tools .btn {padding-inline:8px}
+  .top .brand {font-size:20px}
+}
+@media (max-width:359px) {
+  .filterGrid .field input, .filterGrid .field select {padding-inline:5px}
+  .leaguecard {grid-template-columns:minmax(0,1fr) 30%}
+}
+#my-rallies progress {display:block;width:100%;height:.6rem;margin-top:10px;accent-color:var(--green)}
+#my-rallies select {max-width:100%;min-width:0;width:100%}
+.rally-frame {position:relative;overflow:hidden;border-radius:10px;background:#102a23;margin:10px 0}
+.rally-frame canvas {display:block;width:100%;height:auto}
+.rally-frame button {position:absolute;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;width:38px;height:38px;padding:0;background:#123f32bb;color:white;font-weight:800;box-shadow:0 0 0 2px #123f32}
+.rally-frame button:is(:hover,:focus-visible) {background:#ddf45b;color:#102a23}
+.rally-samples:empty,.rally-results:empty {display:none}
+.rally-marker {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}

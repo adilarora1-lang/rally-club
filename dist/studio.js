@@ -1,13 +1,14 @@
 "use strict";
-let heroSlide = 0;
 let reviewSession = null;
 const libraryCopyLimit = 200 * 1024 * 1024;
 const shareLimit = 4 * 1024 ** 3;
 const tagNames = () => ({
   rally: txt("ラリー", "Rally"),
+  serve: txt("サーブ", "Serve attempt"),
   winner: txt("ウィナー", "Winner"),
   fault: txt("ダブルフォルト", "Double fault"),
   shot: txt("ストローク", "Stroke"),
+  forced: txt("フォーストエラー", "Forced error"),
   error: txt("アンフォーストエラー", "Unforced error"),
 });
 const strokeNames = () => ({
@@ -16,7 +17,7 @@ const strokeNames = () => ({
   backhand: txt("バックハンド", "Backhand"),
 });
 function strokeEligible(kind) {
-  return ["winner", "error", "shot"].includes(kind);
+  return ["winner", "error", "forced", "shot"].includes(kind);
 }
 function tagLabel(tag) {
   const stroke = strokeNames()[tag.stroke];
@@ -45,7 +46,7 @@ function strokeTable(visible) {
       .map((k) => '<th scope="col">' + names[k] + "</th>")
       .join("") +
     "</tr></thead><tbody>" +
-    ["winner", "error", "shot"]
+    ["winner", "error", "forced", "shot"]
       .map(
         (kind) =>
           '<tr><th scope="row">' +
@@ -70,53 +71,45 @@ function strokeTable(visible) {
 }
 const studioButton = (title, command, value = "", cls = "btn small") =>
   `<button type="button" class="${cls}" data-studio="${command}" data-value="${esc(value)}">${title}</button>`;
-function heroCarousel(first) {
-  const second = `<div class="hero videoHero"><div class="heroText"><h2 class="heroTitle ${lang === "ja" ? "ja" : ""}">${txt("動画で見直す、<br>自分のテニス。", "Watch it back.<br>Play it better.")}</h2><p>${txt("自分の動画でAIフォーム分析を試し、ウィナーやミスを記録。気になる場面を共有し、仲間とその瞬間にコメントできます。", "Review your movement with AI, track winners and double faults, and share a recording for feedback at the exact moment you want to discuss.")}</p><div class="actions">${btn(txt("自分の動画を開く", "Review my video"), "upload", "lime")}${link(txt("動画を見る", "Explore videos"), "video", "btn ghost")}</div></div><div class="photo videoPhoto" role="img" aria-label="${txt("コートで練習を撮影するスマートフォン", "A phone recording tennis practice on court")}"></div></div>`;
-  return `<section class="heroRail" aria-label="${txt("Rally Clubを使う", "Explore Rally Club")}"><div class="railControls">${[txt("ゲームとリーグ", "Games & leagues"), txt("動画レビュー", "Video review")].map((label, i) => `<button type="button" aria-controls="hero-track" data-slide="${i}" aria-pressed="${i === heroSlide}">${label}</button>`).join("")}</div><div id="hero-track" class="heroTrack" tabindex="0">${first}${second}</div></section>`;
-}
-function bindCarousel() {
-  const track = $("#hero-track");
-  if (!track) return;
-  const buttons = [...document.querySelectorAll("[data-slide]")];
-  function sync() {
-    const index = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
-    heroSlide = Math.max(0, Math.min(1, index));
-    buttons.forEach((b, i) => b.setAttribute("aria-pressed", i === heroSlide));
-  }
-  function move(i, animate = true) {
-    track.scrollTo({
-      left: i * track.clientWidth,
-      behavior:
-        animate && !matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "smooth"
-          : "instant",
-    });
-  }
-  if (heroSlide) move(heroSlide, false);
-  track.addEventListener("scroll", sync, { passive: true });
-  buttons.forEach((b, i) => (b.onclick = () => move(i)));
-  track.onkeydown = (e) => {
-    if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
-      e.preventDefault();
-      move(e.key === "ArrowLeft" ? 0 : 1);
-    }
-  };
+function videoPrivacy() {
+  return meta(txt("共有するまで、動画はこの端末だけで処理されます。", "Your video stays on this device until you choose to share it."));
 }
 function videoHub() {
-  return (
-    heading(txt("動画レビュー","Video review")) +
-    `<section class="reviewHero"><div class="stack"><h2>${txt("あの1本を、もう一度。","Find the point worth replaying.")}</h2>${meta(txt("試合から気になるラリーを見つけ、ショットを確認し、仲間に見せたい場面を切り出そう。","Find rallies in your match, check your shots and cut a highlight for the people you play with."))}<div class="actions">${btn(txt("試合をレビュー","Review a match"),"upload","lime")}${btn(txt("サンプルを見る","Try a sample match"),"sample","ghost")}</div></div></section>
-    <section class="practiceEntry"><div><h2>${txt("サーブやフットワークを確認","Working on a serve or your footwork?")}</h2>${meta(txt("腕と脚が見える短い動画でフォームを確認できます。","Use a short clip with your whole body in frame for a technique review."))}</div>${btn(txt("練習動画を選ぶ","Review a practice clip"),"practice","small")}</section>
-    <section class="section"><h2>${txt("自分のライブラリ", "My recordings")}</h2>${uploadList() || meta(txt("ここに追加した動画は、共有するまでこのブラウザだけで見られます。", "Recordings you add here stay in this browser until you share one."))}</section>
-    <section class="section"><h2>${txt("みんなの動画", "Community videos")}</h2>${meta(txt("プレーを見て、タイムスタンプ付きのコメントでフィードバック。", "Watch a player’s recording and leave feedback at a timestamp."))}<div id="community" aria-live="polite"></div></section>`
-  );
+  return heading(txt("動画を分析","Analyse a video")) + `
+    <section class="reviewHero"><div class="stack">
+      <h2>${txt("試合を振り返る","Review a match")}</h2>
+      ${meta(txt("ラリーを見つけ、ショットを確認して、ハイライトを作ろう。","Find rallies, check your shots and make a highlight."))}
+      <div class="actions">${btn(txt("試合動画を選ぶ","Choose a match video"),"upload","lime")}${btn(txt("デモを試す","Try a demo"),"sample","ghost")}</div>
+      ${videoPrivacy()}
+    </div></section>
+    <section class="practiceEntry"><div><h2>${txt("フォームを確認","Check your technique")}</h2>
+      ${meta(txt("全身が映る短い動画でサーブやフットワークを確認できます。","Use a short, full-body clip to check your serve or footwork."))}</div>
+      ${btn(txt("練習動画を選ぶ","Choose a practice video"),"practice")}</section>
+    <section class="section"><h2>${txt("自分のライブラリ","My recordings")}</h2>${uploadList() || meta(txt("このブラウザに保存した動画がここに表示されます。","Recordings saved in this browser will appear here."))}</section>
+    <section id="managed-videos" aria-live="polite"></section>
+    <section class="section"><h2>${txt("みんなの動画","Community videos")}</h2>${meta(txt("プレーを見て、タイムスタンプ付きのコメントでフィードバック。","Watch a player’s recording and leave feedback at a timestamp."))}<div id="community" aria-live="polite"></div></section>`;
 }
 function studioUpload(practice, sessionId = "") {
-  block(
-    txt("自分の動画をレビュー", "Review your footage"),
-    `<form id="uploadform" class="stack" data-session="${esc(sessionId)}"><input type="hidden" name="kind" value="${practice ? "practice" : "match"}"><label class="field">${txt("テニス動画", "Tennis recording")}<input type="file" name="file" required accept="video/*,.mp4,.mov,.webm"></label>${practice ? "" : '<label class="field">' + txt("ラケットを持つ手（選手共通）", "Racket hand used by both players") + '<select name="racketHand">' + options(handChoices(), "unknown") + "</select></label>"}${meta(txt("試合全体の動画を選択できます。大きな動画は元ファイルから直接読み込み、分析結果をこのブラウザに保存します。", "Choose a complete match your browser can play. Large recordings are read directly from the original file. Your review is saved in this browser."))}<p role="status" aria-live="polite"></p><button class="btn primary">${txt("レビューを開始", "Start review")}</button></form>`,
-  );
+  const camera = practice ? "" : `<label class="field">${txt("撮影アングル","Camera view")}<select name="courtView">${options([
+    ["",txt("標準・両選手","Standard · both players")],
+    ["left",txt("固定カメラ・奥のコートが左","Fixed camera · far court on left")],
+    ["right",txt("固定カメラ・奥のコートが右","Fixed camera · far court on right")],
+  ],"")}</select></label><div id="fixed-camera" hidden>${meta(txt("固定カメラ（試験版）は後方の角から横向きで撮影したシングルス用です。黄色いボールと両選手を画面に入れてください。","Fixed camera (beta) works with landscape singles footage from a back corner. Keep the yellow ball and both players in view."))}<label class="field">${txt("最初の打球時の自分の位置","My end at the first contact")}<select name="startEnd">${options([["",txt("後で選択","Choose later")],["near",txt("手前","Near camera")],["far",txt("奥","Far end")]],"")}</select></label></div>`;
+  const hint = practice ? txt("全身とラケットが映る短い練習動画を選んでください。","Choose a short practice clip showing your full body and racket.") :
+    txt("試合全体の動画を選べます。大きな動画は元ファイルから直接読み込みます。","You can choose a full match. Large videos are read directly from the original file.");
+  block(practice ? txt("練習動画を選ぶ","Choose a practice video") : txt("試合動画を選ぶ","Choose a match video"),
+    `<form id="uploadform" class="stack" data-session="${esc(sessionId)}">
+      <input type="hidden" name="kind" value="${practice ? "practice" : "match"}">
+      <label class="field">${txt("動画ファイル", "Video file")}<input type="file" name="file" required accept="video/*,.mp4,.mov,.webm" aria-describedby="video-hint"></label>
+      <div id="video-hint">${meta(hint)}${videoPrivacy()}</div>
+      ${camera}
+      ${practice ? "" : '<label class="field">' + txt("利き手（両選手共通）", "Racket hand (both players)") + '<select name="racketHand">' + options(handChoices(), "unknown") + "</select></label>"}
+      <p role="status" aria-live="polite"></p><button class="btn primary">${txt("レビューを開始", "Start review")}</button></form>`);
 }
+document.addEventListener("change", event=>{
+  if(event.target.matches("#uploadform select[name=courtView]"))
+    event.target.form.querySelector("#fixed-camera").hidden=!event.target.value;
+});
 function mediaType(file) {
   return (
     file.type.split(";")[0] ||
@@ -126,6 +119,8 @@ function mediaType(file) {
   );
 }
 async function importRecording(form, fd) {
+  await libraryReady;
+  if (!recordings) return toast(txt("ライブラリを読み込めません。再読み込みしてください。", "Library unavailable. Reload and try again."));
   const file = fd.get("file"),
     type = file && mediaType(file);
   if (!file?.size || !type?.startsWith("video/"))
@@ -143,6 +138,10 @@ async function importRecording(form, fd) {
     const source = URL.createObjectURL(file);
     try {
       await waitForFrame(probe, "loadeddata", new AbortController().signal, () => { probe.src = source; });
+      if (fd.get("courtView") && (probe.videoWidth < probe.videoHeight || probe.videoWidth > 4 * probe.videoHeight)) {
+        status.textContent = txt("固定カメラモードには横向きの映像が必要です。標準モードをお試しください。","Fixed camera needs landscape footage. Please choose Standard for this recording.");
+        return;
+      }
       if (!probe.videoWidth || !probe.videoHeight || !Number.isFinite(probe.duration) || probe.duration <= 0)
         throw Error("decode");
     } catch {
@@ -172,6 +171,8 @@ async function importRecording(form, fd) {
       sessionId: form.dataset.session || null,
       linked,
       fingerprint,
+      courtView: ["left","right"].includes(fd.get("courtView")) ? fd.get("courtView") : "",
+      startEnd: fd.get("courtView") ? fd.get("startEnd") || "" : "",
       racketHand: fd.get("racketHand") || "unknown",
       tags: [],
     });
@@ -194,8 +195,8 @@ function mountStudio() {
     if (reviewSession.url) URL.revokeObjectURL(reviewSession.url);
     reviewSession = null;
   }
-  bindCarousel();
   if ($("#community")) loadCommunity();
+  if ($("#managed-videos")) loadManagedVideos();
   const room = $("#review-room");
   if (!room) return;
   const [mode, id] = route().split("/");
@@ -206,6 +207,37 @@ function mountStudio() {
   const s = { mode, id, room, abort: new AbortController() };
   reviewSession = s;
   startReview(s);
+}
+async function loadManagedVideos() {
+  const box = $("#managed-videos");
+  try {
+    const { items } = await liveFetch("videos/mine");
+    if (!box.isConnected || !items.length) return;
+    box.innerHTML = "<h2>" + txt("共有中の動画", "Recordings you shared") + "</h2>" +
+      items.map(v => '<div class="listrow">' +
+        link(esc(v.title) + " · " + (v.audience === "public" ? txt("公開", "Public") : txt("リンク限定", "Link only")), "watch/" + v.id, "link") +
+        studioButton(txt("共有を停止", "Stop sharing"), "remove-copy", v.id) + "</div>").join("");
+  } catch {
+    if (box.isConnected) box.innerHTML = meta(txt("共有中の動画を読み込めませんでした。", "Couldn’t load your shared recordings."));
+  }
+}
+async function removeManagedCopy(button, id) {
+  if (button.disabled || !confirm(txt("この動画の共有とコメントを削除しますか？", "Stop sharing this recording and delete its discussion?"))) return;
+  button.disabled = true;
+  try {
+    await liveFetch("videos/" + id + "/remove", {});
+    for (const record of state.uploads) {
+      recordings.sync(record);
+      if (record.share?.id === id) {
+        delete record.share;
+        recordings.manage(record);
+      }
+    }
+    if (button.isConnected) refresh();
+  } catch {
+    button.disabled = false;
+    toast(txt("共有を停止できませんでした。", "Couldn’t stop sharing."));
+  }
 }
 async function loadCommunity() {
   const el = $("#community");
@@ -239,14 +271,17 @@ async function loadCommunity() {
 async function startReview(s) {
   try {
     if (s.mode === "recording") {
+      await libraryReady;
+      if (s.abort.signal.aborted) return;
       s.record = (state.uploads || []).find((x) => x.id === s.id);
       if (!s.record) throw Error();
+      recordings.sync(s.record);
       s.file = attachedMatchFiles.get(s.id) || (!s.record.linked && await mediaDB("readonly", s.id));
       if (s.record.fingerprint && !s.file && !s.abort.signal.aborted) {
         showReattach(s);
         return;
       }
-      if (s.record.kind === "match" || !s.record.kind) s.match = await readMatchScan(s.id);
+      if (s.record.kind !== "reel") s.match = await readMatchScan(s.id);
       if (!s.file || s.abort.signal.aborted) throw Error();
       s.record.tags ||= [];
       s.url = URL.createObjectURL(s.file);
@@ -270,9 +305,10 @@ async function startReview(s) {
               : txt("リンク限定の動画", "Link-only recording"),
         ),
       ) +
-      `<div class="studioGrid"><div class="stack"><div class="studioScreen"><video id="own-player" class="player" controls playsinline preload="metadata"></video><canvas id="pose-trace" aria-hidden="true"></canvas></div>${local && (s.record.kind === "match" || !s.record.kind) ? '<section id="match-queue" class="card pad stack"></section>' : ""}${local && s.record.kind!=="reel" ? '<section id="reel-editor" class="card pad stack"></section>' : ""}<div id="stats-box" class="card pad"></div>${local ? '<div id="scan-box" class="card pad stack"></div>' : '<div id="comments-box" class="card pad"></div>'}</div><aside class="stack">${local ? '<div id="pose-box" class="card pad stack"></div><div id="share-box" class="card pad stack"></div>' : '<div id="reply-box" class="card pad stack"></div>'}</aside></div>`;
+      `<div class="studioGrid"><div class="stack"><div class="studioScreen"><video id="own-player" class="player" controls playsinline preload="metadata"></video><canvas id="pose-trace" aria-hidden="true"></canvas></div>${s.match && !s.record.courtView ? '<section id="my-rallies" class="card pad stack"></section>' : ""}${local && (s.record.kind === "match" || !s.record.kind) ? '<section id="match-queue" class="card pad stack"></section>' : ""}${local && s.record.kind!=="reel" ? '<section id="reel-editor" class="card pad stack"></section>' : ""}<div id="stats-box" class="card pad"></div>${local ? '<div id="scan-box" class="card pad stack"></div>' : '<div id="comments-box" class="card pad"></div>'}</div><aside class="stack">${local ? '<div id="pose-box" class="card pad stack"></div><div id="share-box" class="card pad stack"></div>' : '<div id="reply-box" class="card pad stack"></div>'}</aside></div>`;
     s.player = $("#own-player");
     s.player.addEventListener("timeupdate", () => {
+      if (s.rallyPlaylist && advanceRallies(s)) return;
       if (s.stopMatchClip != null && s.player.currentTime >= s.stopMatchClip) {
         s.stopMatchClip = null;
         s.player.pause();
@@ -318,6 +354,7 @@ async function startReview(s) {
           drawStats(s);
           drawShare(s);
           drawReel(s);
+          if (s.match && !s.record.courtView) mountRallies(s);
           if (s.record.kind === "match" || !s.record.kind) {
             drawMatchQueue(s);
             if (!s.match.paused && !s.match.finished) launchMatchScan(s);
@@ -334,8 +371,9 @@ async function startReview(s) {
     if(local && s.record.share) {
       const id=s.record.share.id;
       liveFetch("videos/"+id).catch(e=>{
+        recordings.sync(s.record);
         if(e.message==="not_found" && s.record.share?.id===id) {
-          delete s.record.share;persist();if(!s.abort.signal.aborted) drawShare(s);
+          delete s.record.share;recordings.manage(s.record);if(!s.abort.signal.aborted) drawShare(s);
         }
       });
     }
@@ -787,6 +825,20 @@ function drawShare(s) {
     }`;
 }
 async function publishRecording(s, form, fd) {
+  if (!s?.record || s.busy) return;
+  const publish = () => {
+    if (!form.isConnected || s.abort.signal.aborted) return;
+    if (recordings.sync(s.record)) {
+      drawShare(s);
+      toast(txt("共有内容が変更されました。もう一度確認してください。", "Sharing changed in another tab. Review it before submitting."));
+      return;
+    }
+    return submitRecording(s, form, fd);
+  };
+  if (navigator.locks) return navigator.locks.request(recordings.managementKey(s.id), publish);
+  return publish();
+}
+async function submitRecording(s, form, fd) {
   if (!s?.record || !s.duration || s.busy) return;
   s.busy = true;
   const submit = form.querySelector("button"),
@@ -806,8 +858,8 @@ async function publishRecording(s, form, fd) {
     if (!id) {
       fresh = s.record.transfer;
       if (!fresh) {
-        fresh = await liveFetch("videos", {title,duration:Math.ceil(s.duration),bytes:s.file.size,mime:mediaType(s.file)});
-        fresh.title=title;fresh.parts=[];s.record.transfer=fresh;persist();
+        fresh = await liveFetch("videos", {library:recordings.scope,title,duration:Math.ceil(s.duration),bytes:s.file.size,mime:mediaType(s.file)});
+        fresh.title=title;fresh.parts=[];s.record.transfer=fresh;recordings.manage(s.record);
       }
       id=fresh.id;
       if (!fresh.ready && fresh.partSize) {
@@ -818,14 +870,14 @@ async function publishRecording(s, form, fd) {
           const chunk=s.file.slice(i*fresh.partSize,Math.min((i+1)*fresh.partSize,s.file.size));
           const res=await fetch("/api/videos/"+id+"/part?n="+(i+1),{method:"POST",body:chunk,signal:s.abort.signal});
           if(!res.ok) throw Error("upload");
-          fresh.parts.push(await res.json());persist();
+          fresh.parts.push(await res.json());recordings.manage(s.record);
         }
         await liveFetch("videos/"+id+"/assemble",{parts:fresh.parts});
       } else if (!fresh.ready) {
         const res=await fetch("/api/videos/"+id+"/media",{method:"POST",headers:{"Content-Type":mediaType(s.file)},body:s.file,signal:s.abort.signal});
         if(!res.ok)throw Error("upload");
       }
-      fresh.ready=true;persist();
+      fresh.ready=true;recordings.manage(s.record);
     }
     await liveFetch("videos/" + id + "/publish", {
       audience,
@@ -840,9 +892,13 @@ async function publishRecording(s, form, fd) {
     });
     s.record.share = { id, audience, sessionId:fd.has("includeSession") ? s.record.sessionId : null, title:fresh?.title ?? title, recovery:fresh?.recovery ?? s.record.share?.recovery };
     delete s.record.transfer;
-    persist();
+    recordings.manage(s.record);
     if (!s.abort.signal.aborted) drawShare(s);
   } catch (err) {
+    if (err.message === "account_changed") {
+      location.reload();
+      return;
+    }
     if (err.message === "session_video_forbidden") {
       status.textContent = txt("練習会への掲載は主催者と参加確定者のみ可能です。参加状況を確認するか、掲載のチェックを外してください。", "Only the host and confirmed players can post to this session. Check your reservation or uncheck the session option to share separately.");
       return;
@@ -939,12 +995,13 @@ document.addEventListener("click", async (e) => {
     val = el.dataset.value,
     s = reviewSession;
   if (cmd === "community") return loadCommunity();
+  if (cmd === "remove-copy") return removeManagedCopy(el, val);
   if (!s) return;
   if (cmd==="discardupload" && s.record?.transfer && !s.busy) {
     const upload=s.record.transfer;
     try {await liveFetch("videos/"+upload.id+"/remove",{});}
     catch(e){if(e.message!=="not_found"){toast(txt("再試行してください。","Please retry."));return;}}
-    delete s.record.transfer;persist();drawShare(s);return;
+    delete s.record.transfer;recordings.manage(s.record);drawShare(s);return;
   }
   if (cmd.startsWith("match")) return handleMatchAction(s, cmd, val);
   if (cmd === "seek") {
@@ -1022,7 +1079,7 @@ document.addEventListener("click", async (e) => {
     try {
       await liveFetch("videos/" + s.record.share.id + "/remove", {});
       delete s.record.share;
-      persist();
+      recordings.manage(s.record);
       if (!s.abort.signal.aborted) drawShare(s);
     } catch {
       toast(txt("共有を停止できませんでした。", "Couldn’t stop sharing."));

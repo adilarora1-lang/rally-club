@@ -43,7 +43,7 @@ function myGameReview() {
     link(txt("友だち・申請", "Friends & requests"), "friends", "btn") +
     "</div></div>";
   if (reviewed.length) {
-    const kinds = ["winner", "error", "fault"];
+    const kinds = ["winner", "error", "forced", "fault"];
     body +=
       '<section class="section card pad stack"><h2>' +
       txt("自分で確認した記録", "My confirmed stats") +
@@ -72,7 +72,7 @@ function myGameReview() {
       "</details>" +
       "<h3>" +
       txt("試合別の比較", "Compare match reviews") +
-      '</h3><table class="table"><thead><tr><th>' +
+      '</h3><div style="overflow:auto"><table class="table"><thead><tr><th>' +
       txt("試合", "Match") +
       "</th>" +
       kinds.map((k) => "<th>" + tagNames()[k] + "</th>").join("") +
@@ -94,7 +94,7 @@ function myGameReview() {
             "</tr>",
         )
         .join("") +
-      "</tbody></table></section>";
+      "</tbody></table></div></section>";
     const moments = reviewed
       .flatMap((r) =>
         ownMatchTags(r)
@@ -188,6 +188,7 @@ function organizeReview(s) {
   const area = s.room.querySelector(".studioGrid"),
     screen = area.querySelector(".studioScreen");
   const sections = [
+    ["rallies", "my-rallies", txt("自分のラリー", "My rallies")],
     ["review", "match-queue", txt("場面", "Moments")],
     ["stats", "stats-box", txt("スタッツ", "Stats")],
     ["technique", "pose-box", txt("フォーム", "Technique")],
@@ -210,6 +211,13 @@ function organizeReview(s) {
         .setAttribute("aria-pressed", String(k === key));
     }
     if (extra) extra.hidden = key !== "technique";
+    if (key !== "rallies" && s.rallyPlaylist) {
+      s.rallyPlaylist = null;
+      s.showRallyMarker();
+      s.refreshRallies();
+      s.stopMatchClip = null;
+      s.player.pause();
+    }
     s.modeKey = key;
   }
   for (const [key, id, label] of sections) {
@@ -242,6 +250,6 @@ function organizeReview(s) {
         ? "technique"
         : s.record.kind === "reel"
           ? "share"
-          : "review"),
+          : s.record.courtView ? "review" : "rallies"),
   );
 }

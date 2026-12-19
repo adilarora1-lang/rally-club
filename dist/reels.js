@@ -11,6 +11,7 @@ function reelChoices(s) {
       end: item.end,
       kind: item.kind,
       stroke: item.strokeCall?.[s.record.racketHand],
+      ...(item.endOfCourt ? { side: courtOwner(item,s.record) } : {}),
       confirmed: false,
     });
   }
@@ -38,7 +39,7 @@ function suggestReel(s, prompt) {
     [/forehand|フォア/, "forehand"],
     [/winner|ウィナー/, "winner"],
     [/double.fault|ダブルフォルト/, "fault"],
-    [/error|ミス/, "error"],
+    [/error|ミス|エラー/, /\bforced errors?|フォーストエラー/.test(q.replaceAll("アンフォーストエラー","")) ? "forced" : "error"],
     [/rall(y|ies)|ラリー/, "rally"],
     [/stroke|shot|ストローク/, "shot"],
   ];

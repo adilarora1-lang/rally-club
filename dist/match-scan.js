@@ -51,13 +51,14 @@ function showReattach(s) {
 }
 async function readMatchScan(id) {
   const existing = await mediaDB("readonly", matchKey(id));
-  if (existing?.strokeVersion === 2) return existing;
-  // Rebuild the plan from the original video: older checkpoints discarded the
-  // motion samples needed to recover previously skipped long passages.
+  const version=state.uploads?.find(r=>r.id===id)?.courtView ? 4 : 3;
+  if (existing?.strokeVersion === version) return existing;
+  // Rebuild the plan from the original video: prior scans did not retain
+  // the player evidence needed to find personal rallies.
   const decisions = state.uploads?.find((r) => r.id === id)?.matchDecisions || {};
   const reviewed = (existing?.items || []).filter((item) => decisions[item.id]);
   return {
-    strokeVersion: 2,
+    strokeVersion: version,
     reviewed,
     cursor: 0,
     signals: [],
@@ -128,7 +129,13 @@ function movementRuns(signals) {
       Math.max(2, vals[Math.floor(vals.length * 0.18)] * 1.7 + 1),
     );
   };
-  const gates = [quiet(0), quiet(1)],
+  // Continuous activity can raise the quiet estimate above every sample.
+  // Preserve substantial motion in that case without scanning a static scene.
+  const gates = [0, 1].map(side => {
+    const gate = quiet(side);
+    return signals.some(row => row[side] >= gate && row[0] + row[1] <= 760)
+      ? gate : Math.min(gate, 12);
+  }),
     runs = [];
   let run,
     lastActive = -10;
@@ -264,7 +271,7 @@ function planMatch(signals, duration) {
   // Give each window a disjoint ownership interval; decode context on both sides.
   const covered = new Set(endings.map((r) => r.start));
   for (const run of runs) {
-    if (covered.has(run.start) || run.end - run.start < 2.5) continue;
+    if (covered.has(run.start) || run.end - run.start < 1.5) continue;
     const end = Math.min(run.end, duration);
     for (let start = run.start; start < end; start += 20) {
       jobs.push({ type: "strokes", passageStart: run.start, start, end: Math.min(start + 20, end) });
@@ -309,12 +316,24 @@ async function getMatchModels() {
     });
   return matchModelsPromise;
 }
+// Store coarse clothing colours only. No face crops or image data are saved.
+function kitSample(ctx, x, y, torso) {
+  const radius = Math.max(1, Math.round(torso * 256 * 0.105));
+  const side = 2 * radius + 1;
+  const px = Math.round(x * 256) - radius, py = Math.round(y * 256) - radius;
+  if (px < 0 || py < 0 || px + side > 256 || py + side > 256) return null;
+  const data = ctx.getImageData(px, py, side, side).data;
+  const channels = [[], [], []];
+  for (let i = 0; i < data.length; i += 4)
+    for (let j = 0; j < 3; j++) channels[j].push(data[i + j]);
+  return channels.map(values => values.sort((a,b) => a-b)[values.length >> 1]);
+}
 function playerReader({ detector, pose }) {
   // Magnify detected players before pose inference; a player on the far baseline
   // can occupy only a few percent of a full-court frame.
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const zoom = document.createElement("canvas");
   zoom.width = 384;
   zoom.height = 224;
@@ -323,7 +342,7 @@ function playerReader({ detector, pose }) {
   motion.width = 96;
   motion.height = 64;
   const mctx = motion.getContext("2d", { willReadFrequently: true });
-  let prev, prevAt;
+  let prev, prevAt, farX = 0.5;
   return (video) => {
     const W = video.videoWidth,
       H = video.videoHeight,
@@ -354,20 +373,27 @@ function playerReader({ detector, pose }) {
       .detect(video)
       .detections.map((d) => d.boundingBox)
       .filter((b) => b.height / H > 0.045 && b.height / H < 0.9);
-    if (boxes.every((b) => b.height / H < 0.45)) {
-      const xo = 0.07 * W,
-        yo = 0.04 * H,
-        w = W * 0.86,
-        h = H * 0.54;
+    // When the near player fills the frame, also magnify the distant
+    // baseline. Follow lateral movement while consecutive frames are close.
+    const close = boxes.some(b => b.height / H >= 0.4);
+    if (!last) farX = 0.5;
+    function zoomPeople(x, y, width, height, baseline) {
+      const xo = x * W, yo = y * H, w = W * width, h = H * height;
       zctx.drawImage(video, xo, yo, w, h, 0, 0, zoom.width, zoom.height);
       for (const { boundingBox: b } of detector.detect(zoom).detections) {
+        const ratio = b.height * height / zoom.height;
+        if (baseline && (ratio < 0.045 || ratio > 0.13)) continue;
         boxes.push({
           originX: xo + (b.originX * w) / zoom.width,
           originY: yo + (b.originY * h) / zoom.height,
           width: (b.width * w) / zoom.width,
-          height: (b.height * h) / zoom.height,
+          height: ratio * H,
         });
       }
+    }
+    if (!close) zoomPeople(0.07, 0.04, 0.86, 0.54, false);
+    if (!boxes.some(b => b.height / H < 0.15 && b.originY / H < 0.52)) {
+      zoomPeople(farX - 0.12, 0.31, 0.24, 0.23, true);
     }
     for (const b of boxes) {
       const center = (b.originX + b.width * 0.5) / W;
@@ -420,7 +446,15 @@ function playerReader({ detector, pose }) {
             }
           : null;
       });
+      const hipX = (lh.x + rh.x) / 2;
+      const shirt = kitSample(ctx, (x + hipX) / 2, (y + hip) / 2, torso);
+      const shorts = kitSample(ctx, hipX, hip + torso * 0.12, torso);
+      if (players.some(old => Math.hypot(old.x - (ox+x*size)/W, old.y - (oy+hip*size)/H)
+        < old.size*0.45)) continue;
+      if (box.height / H < 0.15)
+        farX = Math.max(0.26,Math.min(0.74,(ox + x*size) / W));
       players.push({
+        kit: shirt && shorts ? shirt.concat(shorts) : null,
         x: (ox + x * size) / W,
         y: (oy + hip * size) / H,
         size: (torso * size) / H,
@@ -575,7 +609,7 @@ function crossingStrokes(track, hand) {
   }
   return events;
 }
-function groundstrokeEvents(frames, hand = "unknown") {
+function groundstrokeEvents(frames, hand = "unknown", observations = null) {
   const { swings, serves, tracks } = trackSwings(frames),
     groups = [];
   for (const swing of swings) {
@@ -632,9 +666,35 @@ function groundstrokeEvents(frames, hand = "unknown") {
       }
     }
   }
+  if (observations) {
+    for (const event of events) {
+      const at = event.contact?.[hand] ?? event.contact?.right ?? event.contact?.left ?? event.at;
+      const type = event.left !== "unknown" || event.right !== "unknown" ? "stroke" : "swing";
+      noteHitter(observations, event.track, tracks, at, type);
+    }
+    for (const serve of serves) noteHitter(observations, serve.track, tracks, serve.at, "overhead");
+  }
   return events.map(({at, contact, left, right}) => ({
     at: contact?.[hand] ?? contact?.right ?? contact?.left ?? at, left, right,
   })).sort((a, b) => a.at - b.at);
+}
+// A short track can be reacquired at either end. Keep the local context
+// around each swing so a new selection can be applied without re-decoding.
+function noteHitter(out, track, tracks, at, type) {
+  const nearby = t => t.points.filter(p => p.kit && Math.abs(p.at - at) <= 0.65);
+  function sample(points) {
+    if (points.length < 2) return null;
+    const median = values => values.sort((a,b) => a-b)[values.length >> 1];
+    const kit = points[0].kit.map((_, i) => median(points.map(p => p.kit[i])));
+    const p = points.reduce((a,b) => Math.abs(a.at-at) < Math.abs(b.at-at) ? a : b);
+    return {kit, x: +p.x.toFixed(3), y: +p.y.toFixed(3), size: +p.size.toFixed(3)};
+  }
+  const player = sample(nearby(track));
+  if (!player) return;
+  const other = tracks.filter(t => t !== track).map(t => nearby(t))
+    .filter(ps => ps.some(p => Math.abs(p.at-at) < 0.33 && Math.abs(p.y-player.y) > 0.075))
+    .sort((a,b) => b.length-a.length)[0];
+  out.push({at: +at.toFixed(3), type, ...player, other: other ? sample(other) : null});
 }
 function practiceHighlight(events, job, duration) {
   // A continuous drill can contain many different balls. Offer a watchable
@@ -757,6 +817,7 @@ async function usingMatchDecoder(s, signal, work) {
   }
 }
 async function analyzeMatch(s, signal) {
+  if (s.record.courtView) return analyzeCourt(s, signal);
   const m = s.match,
     duration = s.duration;
   await usingMatchDecoder(s, signal, async (video, seek) => {
@@ -836,9 +897,11 @@ async function analyzeMatch(s, signal) {
         let item = job.type === "strokes" ? null : confirmedPattern(job, windows, duration, true);
         const additions = [];
         if (job.type !== "serve") {
-          const events = groundstrokeEvents(windows[0], s.record.racketHand).filter(
+          const evidence = [];
+          const events = groundstrokeEvents(windows[0], s.record.racketHand, evidence).filter(
             (e) => job.type === "strokes" ? e.at >= job.start && e.at < job.end : e.at <= job.end + 0.5,
           );
+          job.play = evidence.filter(e => e.at >= job.start && e.at < job.end);
           if (job.type === "ending") {
             job.hasSwing ||= events.some(e => e.left !== "unknown" || e.right !== "unknown");
             if (rally && !job.hasSwing && !s.record.matchDecisions?.[rally.id])
@@ -954,6 +1017,7 @@ async function launchMatchScan(s) {
   }
 }
 function updateMatchProgress(s) {
+  s.refreshRallies?.();
   const el = s.room.querySelector("#match-progress");
   if (!el) return;
   const m = s.match;
@@ -999,6 +1063,13 @@ const matchKinds = () => ({
   ending: txt("その他のポイント終了場面", "Other point endings"),
 });
 function matchReason(item) {
+  if (item.court) {
+    if(item.both)return txt("両選手の打球候補 "+item.contacts+" 回。開始・終了は推定です。",item.contacts+" possible contacts across both ends. Check the start and finish.");
+    if(item.endOfCourt==="far")return item.kind==="serve"?txt("奥の選手のトス候補。サーブと着地点を確認してください。","Possible toss at the far baseline. Check contact and landing."):txt("奥の選手からの軌道。遠い打点は判別しづらいため確認してください。","Flight from the far end. Check the stroke closely at this distance.");
+    if (item.kind === "shot") return txt("手前の選手付近の軌道から推定。打点を確認してください。","Estimated from the ball flight near the player. Check which side made contact.");
+    if (item.kind === "serve") return txt("トスの後に速い下降軌道を検出。着地点は未確認です。","A possible toss followed by a fast downward flight. The landing is unverified.");
+    return txt("手前の選手の打球候補 " + item.contacts + " 回。ポイントの区切りは未確認です。",item.contacts + " likely near-player contacts" + (item.startsWithServe ? ", starting with a possible serve" : "") + ". Point boundaries are estimates.");
+  }
   if (item.kind === "shot")
     return txt(
       "構えから振り抜きまで、肩と手首の位置を比較しています。",
@@ -1101,6 +1172,7 @@ function decisionLabel(item, d) {
   );
 }
 function drawMatchQueue(s) {
+  s.refreshRallies?.();
   const el = s.room.querySelector("#match-queue");
   if (!el) return;
   const oldOutcome = el.querySelector("#match-outcome")?.value;
@@ -1109,12 +1181,18 @@ function drawMatchQueue(s) {
     oldHand = el.querySelector("#match-hand")?.value;
   const m = s.match,
     items = matchSuggestions(s),
-    names = matchKinds();
+    names = s.record.courtView ? {
+      rally: matchKinds().rally,
+      shot: txt("ショット候補","Shots"),
+      serve: txt("サーブ候補","Serves"),
+      ending: txt("結果を確認","Point endings"),
+    } : matchKinds();
   let filter = s.matchFilter || "rally";
   if (!s.matchFilter && !items.some((x) => x.kind === filter) && items.length)
     filter = items[0].kind;
   const decisions = s.record.matchDecisions || {};
-  const list = items.filter((x) => x.kind === filter),
+  const matches=(x,key)=>s.record.courtView?courtMatches(x,key,s):x.kind===key;
+  const list = items.filter((x) => matches(x,filter)),
     pending = list.filter((x) => !decisions[x.id]);
   const selected = pending.find((x) => x.id === s.matchSelected) || pending[0];
   s.currentSuggestion = selected;
@@ -1127,7 +1205,7 @@ function drawMatchQueue(s) {
   let card = "";
   if (selected) {
     const kind =
-      selected.kind === "ending"
+      selected.finish ? "" : selected.kind === "ending"
         ? selected.tentativeServe
           ? "fault"
           : ""
@@ -1135,11 +1213,11 @@ function drawMatchQueue(s) {
     const idx = pending.indexOf(selected);
     const picker = pending.length > 1 ? '<label class="field">'+txt("場面を選択", "Jump to a moment")+'<select id="match-jump">'+
       options([...pending].sort((a,b)=>a.at-b.at).map(item=>{
-        const at = Math.round((item.strokeCall?.at ?? item.at) * 10);
-        const label = item.kind === "shot" ? strokeNames()[inferredStroke(item, s.record.racketHand)] : names[item.kind];
-        return [item.id, time(at / 10) + "." + at % 10 + " · " + label];
+        const at = Math.round((item.strokeCall?.at ?? item.moment ?? item.at) * 10);
+        const label = filter==="ending" && item.finish && item.finish!=="review" ? tagNames()[item.finish]+"?" : item.kind === "shot" ? strokeNames()[inferredStroke(item, s.record.racketHand)] : names[item.kind];
+        return [item.id, time(at / 10) + "." + at % 10 + " · " + label + (item.endOfCourt?" · "+courtName(item,s.record):"")];
       }), selected.id)+'</select></label>' : "";
-    card = `${picker}<article class="reviewSuggestion"><div class="sectionhead"><h3>${filter === "ending" ? txt("結果を確認", "Check ending") : names[filter]}${selected.rank ? " #" + selected.rank : ""}</h3><span>${idx + 1}/${pending.length}</span></div><strong>${time(selected.start)} – ${time(selected.end)}</strong>${meta(matchReason(selected))}<div class="actions">${studioButton(txt("この場面を再生", "Play this clip"), "matchplay", "", "btn primary")}${studioButton(txt("ハイライトに追加","Add to highlight"),"matchhighlight")}${pending.length > 1 ? studioButton(txt("次の候補", "Next suggestion"), "matchnext") : ""}</div><label class="field">${txt("確認した結果", "Outcome to save")}<select id="match-outcome">${options([["", txt("結果を選択", "Choose outcome")], ...Object.entries(tagNames())], kind)}</select></label>${strokeReviewFields(s, selected)}<div class="actions">${studioButton(txt("自分の記録に追加", "Confirm for me"), "matchconfirm", "player")}${studioButton(txt("相手の記録に追加", "Confirm for opponent"), "matchconfirm", "opponent")}${studioButton(txt("候補から外す", "Dismiss"), "matchdismiss")}</div></article>`;
+    card = `${picker}<article class="reviewSuggestion"><div class="sectionhead"><h3>${filter === "ending" ? txt("結果を確認", "Check ending") : names[filter]}${selected.rank ? " #" + selected.rank : ""}</h3><span>${idx + 1}/${pending.length}</span></div><strong>${time(selected.start)} – ${time(selected.end)}</strong>${selected.endOfCourt?meta(courtName(selected,s.record))+finishText(selected):""}${meta(matchReason(selected))}<div class="actions">${studioButton(txt("この場面を再生", "Play this clip"), "matchplay", "", "btn primary")}${studioButton(txt("ハイライトに追加","Add to highlight"),"matchhighlight")}${pending.length > 1 ? studioButton(txt("次の候補", "Next suggestion"), "matchnext") : ""}</div><label class="field">${txt("確認した結果", "Outcome to save")}<select id="match-outcome">${options([["", txt("結果を選択", "Choose outcome")], ...Object.entries(tagNames())], kind)}</select></label>${strokeReviewFields(s, selected)}<div class="actions">${studioButton(txt("自分の記録に追加", "Confirm for me"), "matchconfirm", "player")}${studioButton(txt("相手の記録に追加", "Confirm for opponent"), "matchconfirm", "opponent")}${studioButton(txt("候補から外す", "Dismiss"), "matchdismiss")}</div></article>`;
   } else if (m.finished || m.jobs)
     card = meta(
       list.length
@@ -1174,10 +1252,10 @@ function drawMatchQueue(s) {
   el.innerHTML = `<h2>${txt("試合全体のレビュー", "Whole-match review")}</h2><div id="match-progress" role="status"></div>${!m.finished ? meta(txt("このページを開いたまま分析します。一時停止して後で続けることもできます。", "Keep this page open during analysis. You can pause and resume from a saved checkpoint.")) : ""}${err ? meta(err) : ""}${!m.finished ? studioButton(s.matchTask ? txt("一時停止", "Pause scan") : txt("分析を再開", "Resume scan"), s.matchTask ? "matchpause" : "matchresume") : ""}
   ${
     m.jobs
-      ? `<div class="chips">${Object.entries(names)
+      ? `${s.record.courtView ? courtSummary(items,s) : ""}<div class="chips">${Object.entries(names)
           .map(([key, label]) =>
             studioButton(
-              label + " (" + items.filter((x) => x.kind === key).length + ")",
+              label + " (" + items.filter((x) => matches(x,key)).length + ")",
               "matchfilter",
               key,
               "chip " + (filter === key ? "on" : ""),
@@ -1189,6 +1267,18 @@ function drawMatchQueue(s) {
       : ""
   }
   ${reviewed.length ? `<details><summary>${txt("確認履歴", "Review history")} (${reviewed.length})</summary>${reviewed.map((x) => `<div class="listrow">${time(x.at)} · ${decisionLabel(x, decisions[x.id])} ${studioButton(txt("元に戻す", "Undo"), "matchundo", x.id)}</div>`).join("")}</details>` : ""}`;
+  for(const key of ["start","filter"]){
+    const select=el.querySelector("#court-"+key);
+    if(select)select.onchange=()=>{
+      if(key==="start"){
+        s.record.startEnd=select.value;
+        s.courtFilter="";
+        persist();
+      }else s.courtFilter=select.value;
+      s.matchSelected=null;
+      drawMatchQueue(s);
+    };
+  }
   if (selected) {
     const jump = el.querySelector("#match-jump");
     if (jump) jump.onchange = () => {
@@ -1255,7 +1345,13 @@ function handleMatchAction(s, cmd, val) {
     launchMatchScan(s);
     return;
   }
-  if (cmd === "matchfilter") {
+  if(cmd==="matchend" || cmd==="matchclear"){
+    const at=cmd==="matchend"?Math.floor(s.player.currentTime):Number(val);
+    s.record.courtChanges=(s.record.courtChanges||[]).filter(c=>c.at!==at);
+    if(cmd==="matchend" && ["near","far"].includes(val))s.record.courtChanges.push({at,end:val});
+    s.record.courtChanges.sort((a,b)=>a.at-b.at);
+    s.courtFilter="";
+  } else if (cmd === "matchfilter") {
     s.matchFilter = val;
     s.matchSelected = null;
   } else if (cmd === "matchplay") {
@@ -1263,7 +1359,7 @@ function handleMatchAction(s, cmd, val) {
     return;
   } else if (cmd === "matchnext" && item) {
     const list = matchSuggestions(s).filter(
-      (x) => x.kind === item.kind && !choices[x.id],
+      (x) => (s.record.courtView?courtMatches(x,s.matchFilter,s):x.kind===item.kind) && !choices[x.id],
     );
     s.matchSelected =
       list[(list.findIndex((x) => x.id === item.id) + 1) % list.length].id;
@@ -1271,6 +1367,7 @@ function handleMatchAction(s, cmd, val) {
     s.record.tags = s.record.tags.filter((t) => t.suggestion !== val);
     delete choices[val];
     s.matchSelected = val;
+    if(s.record.courtView)s.courtFilter="";
     s.matchFilter = matchSuggestions(s).find((x) => x.id === val)?.kind;
   } else if (item && (cmd === "matchconfirm" || cmd === "matchdismiss")) {
     if (choices[item.id]) return;
@@ -1280,7 +1377,7 @@ function handleMatchAction(s, cmd, val) {
       "unknown";
     const prediction = {
       stroke: inferredStroke(item, hand),
-      outcome: ["winner", "fault", "shot", "rally"].includes(item.kind)
+      outcome: item.finish ? (item.finish==="review"?null:item.finish) : ["winner", "fault", "shot", "rally", "serve"].includes(item.kind)
         ? item.kind
         : null,
       hand,
@@ -1324,7 +1421,7 @@ function handleMatchAction(s, cmd, val) {
       }
       choices[item.id] = { kind, side: val, stroke, prediction };
     } else choices[item.id] = { dismissed: true, prediction };
-    s.matchFilter = item.kind;
+    if (!s.record.courtView || s.matchFilter!=="ending") s.matchFilter = item.kind;
     s.matchSelected = null;
   }
   s.stopMatchClip = null;
