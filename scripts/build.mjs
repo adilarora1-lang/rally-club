@@ -30,6 +30,8 @@ const paths = [
   "accounts.js",
   "levels.js",
   "player-review.js",
+  "progress.js",
+  "progress.css",
   "live.js",
   "sessions.js",
   "league-rules.js",
@@ -39,6 +41,7 @@ const paths = [
   "studio.js",
   "court-scan.js",
   "match-scan.js",
+  "impact-scan.js",
   "my-rallies.js",
   ...(await readdir(new URL("assets/", root))).map((n) => "assets/" + n),
 ];
@@ -67,6 +70,7 @@ await writeFile(
     (await readFile(new URL("../worker/videos.mjs", import.meta.url), "utf8")) +
     (await readFile(new URL("../worker/profiles.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/sessions.mjs",import.meta.url),"utf8")) +
+    (await readFile(new URL("../worker/circles.mjs",import.meta.url),"utf8")) +
     "\nconst files=" +
     JSON.stringify(files) +
     ";\n" +
