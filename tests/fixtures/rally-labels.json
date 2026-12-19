@@ -1,0 +1,14 @@
+{
+  "duration": 70, "exhaustive": true,
+  "clips": [
+    {"start": 1, "end": 10, "player": "me", "side": "near"},
+    {"start": 15, "end": 23, "player": "other"},
+    {"start": 25, "end": 30, "player": "me", "side": "far"},
+    {"start": 34, "end": 43, "player": "me", "side": "far"},
+    {"start": 48, "end": 60, "player": "other"},
+    {"start": 61, "end": 69, "player": "me", "side": "far"}
+  ],
+  "markerChecks": {"0": true},
+  "strokes": [{"at": 5, "type": "forehand"}, {"at": 18, "type": "backhand"}, {"at": 28, "type": "backhand"}, {"at": 64, "type": "forehand"}],
+  "outcomes": [{"at": 10, "type": null}, {"at": 22.2, "type": "error"}]
+}

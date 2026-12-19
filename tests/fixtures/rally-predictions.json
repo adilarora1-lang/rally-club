@@ -1,0 +1,13 @@
+{
+  "duration": 70, "device": "synthetic", "scanSeconds": 3, "manualSeconds": 70, "reviewSeconds": 45,
+  "clips": [
+    {"start": 1, "end": 10, "player": "me", "side": "near", "markers": [5], "shortlisted": true},
+    {"start": 2, "end": 10, "player": "me", "side": "near", "markers": [6]},
+    {"start": 15, "end": 23, "player": "me", "side": "far", "markers": [18], "shortlisted": true},
+    {"start": 25, "end": 30, "player": null},
+    {"start": 34, "end": 43, "player": "me", "side": "near", "markers": [38]},
+    {"start": 53, "end": 57, "player": "me", "side": "near", "markers": [54]}
+  ],
+  "strokes": [{"at": 5.2, "type": "forehand"}, {"at": 18, "type": "forehand"}, {"at": 28, "type": "unknown"}],
+  "outcomes": [{"at": 10, "type": "winner"}, {"at": 23, "type": "fault"}]
+}
