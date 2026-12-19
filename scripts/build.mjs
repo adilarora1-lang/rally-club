@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 const root = new URL("../dist/", import.meta.url);
@@ -11,7 +13,16 @@ const mime = {
   txt: "text/plain",
   webm: "video/webm",
 };
+// Bundle the optional local decoder and retain the license and source location.
+const license = await readFile(new URL("../node_modules/mediabunny/LICENSE", import.meta.url), "utf8");
+await build({
+  entryPoints: [fileURLToPath(new URL("court-decoder.js", import.meta.url))],
+  outfile: fileURLToPath(new URL("court-decoder.js", root)),
+  format: "esm", bundle: true, minify: true,
+  banner: { js: "/*! Mediabunny • https://www.npmjs.com/package/mediabunny/v/1.66.8\n" + license + "\n*/" },
+});
 const paths = [
+  "court-decoder.js",
   "index.html",
   "style.css",
   "app.js",
@@ -24,8 +35,11 @@ const paths = [
   "league-rules.js",
   "league.js",
   "reels.js",
+  "recordings.js",
   "studio.js",
+  "court-scan.js",
   "match-scan.js",
+  "my-rallies.js",
   ...(await readdir(new URL("assets/", root))).map((n) => "assets/" + n),
 ];
 const files = {};
