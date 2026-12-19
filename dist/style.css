@@ -291,9 +291,10 @@ h3 {
 }
 .photo {
   position: relative;
-  background: #628674 url("assets/court.jpg") center/cover no-repeat;
-  min-height: 240px;
+  background: #628674 url("assets/court.jpg?v=tokyo-doubles4") right center / cover no-repeat;
 }
+/* Keep the skyline and the receiver's feet in the same frame. */
+.photo::before {content:"";display:block;padding-top:66.6667%}
 .photo figcaption,
 .photocap {
   position: absolute;
@@ -384,7 +385,7 @@ h3 {
   place-items: center;
   width: 114px;
   aspect-ratio: 1.55;
-  background: var(--green) url("assets/court.jpg") 66% 55% / cover;
+  background: var(--green) url("assets/court.jpg?v=tokyo-doubles4") 66% 55% / cover;
   border-radius: 5px;
   flex-shrink: 0;
 }
@@ -669,7 +670,7 @@ dialog::backdrop {
   height: 124px;
   background:
     linear-gradient(0deg, #102d2166, transparent),
-    url("assets/court.jpg") center 62% / cover;
+    url("assets/court.jpg?v=tokyo-doubles4") center 62% / cover;
 }
 .memberlist {
   display: grid;
@@ -744,7 +745,6 @@ button svg {
   :lang(ja).heroTitle {font-size:clamp(1.65rem,7.6vw,2.6rem)}
   .heroText p {margin:12px 0 18px;font-size:0.96rem}
   .heroActions {gap:8px;font-size:0.91rem}
-  .photo {height:clamp(136px,42vw,250px);min-height:0}
   .twocol,
   .review {
     grid-template-columns: 1fr;

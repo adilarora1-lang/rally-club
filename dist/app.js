@@ -380,7 +380,7 @@ function homeHero() {
       ${link(txt("リーグに参加", "Join a league"), "clubs", "btn ghost")}
       ${link(txt("動画を分析", "Analyse a video"), "video", "btn ghost")}
     </div>
-  </div><div class="photo" role="img" aria-label="${txt("夕暮れの東京のテニスコート", "Tennis at dusk in Tokyo")}"></div></section>`;
+  </div><div class="photo" role="img" aria-label="${txt("東京スカイツリーを背景に、男子ダブルスでサーブを打つ選手とリターンを待つ相手ペア", "A player serves in a men's doubles match with Tokyo Skytree beyond the court.")}"></div></section>`;
 }
 function welcome() {
   return homeHero() + `
