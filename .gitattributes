@@ -1,5 +1,6 @@
-# These are editable browser sources. Only dist/server is built.
+# Browser sources are editable. The optional video decoder is bundled by the build.
 dist/*.js linguist-vendored=false linguist-generated=false
 dist/*.css linguist-vendored=false linguist-generated=false
 dist/*.html linguist-vendored=false linguist-generated=false
+dist/court-decoder.js linguist-vendored=true linguist-generated=true
 drizzle/meta/*.json linguist-generated=true

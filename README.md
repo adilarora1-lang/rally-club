@@ -18,6 +18,12 @@ I set the product requirements and used Codex to implement, test and deploy the 
 - **Make competition useful even for people who play twice a week.** A circle can set up fixtures and track standings while arranging its own courts. A submitted score counts once the opponent confirms it. People who just want one game can browse by time, travel area and level. [League rules](dist/league-rules.js) · [Standings tests](tests/shared-league-and-reel.test.mjs)
 - **Let a player challenge the AI.** I tried an early scanner on my own rally recording. It missed strokes after 0:36, which made its totals hard to trust. The revised scanner searches long stretches of play and gives each candidate a timestamp. A player can replay the evidence, correct the stroke, confirm who hit it or dismiss it. Only confirmed shots enter the stats. A player can then share one highlight and get feedback at the exact shot. [Scanner](dist/match-scan.js) · [Stroke tests](tests/match-scan.test.mjs) · [Video sharing](worker/videos.mjs)
 
+## What happens after the invitation
+
+A host can organize two courts and play on just one. The personal schedule shows which places the player has confirmed, where they are waiting and which offers need a response. Each court has its own calendar link. Repeating a session copies the setup into a fresh invitation and leaves last week's players off the roster. [Schedule logic](dist/live.js) · [Schedule tests](tests/schedule.test.mjs)
+
+In the [video studio](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#video), a player can select themselves in a singles recording and review suggested rallies. Fixed-camera analysis looks for contacts at both ends of the court. Distant players and ambiguous point endings still need human review. Signed-in players can revoke a shared clip from another device. [Fixed-camera scanner](dist/court-scan.js) · [Sharing tests](tests/video-ownership.test.mjs)
+
 ## What I know so far
 
 | Question | Evidence |
@@ -25,6 +31,7 @@ I set the product requirements and used Codex to implement, test and deploy the 
 | Can the real invitation handle more players than places? | In a live test, 25 simulated guests opened the invitation in separate mobile-sized browser sessions. One two-place slot reached 22 waitlisted players. After a cancellation, the first person in line received and accepted the offer. |
 | Did the scanner recover late shots? | On one 3:17 practice recording, it suggested 31 backhands. Each of nine manually marked contacts had a suggestion within 0.3 seconds. That checks timing on those nine contacts. Accuracy across players, winners and double faults remains open. |
 | Can a friend actually use a shared clip? | In a two-browser test, a player exported a four-second highlight and shared it with the session. A second player watched it and posted a timestamped comment. Revoking sharing removed access. |
+| Does the schedule follow a player between devices? | In a private test with one account, a Mac reservation appeared on iPhone Safari. Cancelling one court on the phone freed that place on the Mac. The repeated session kept its own availability. |
 
 **The next pilot question** is whether organizers do less work on game day. I would track how many cancelled places get filled before play starts, how long that takes, and how often the organizer still has to chase someone on LINE. The 25-player result above was a test of the booking flow. Adoption, repeat play and time saved still need real-session evidence.
 
@@ -43,4 +50,4 @@ node scripts/preview.mjs
 
 [Open the local waitlist demo](http://127.0.0.1:43220/?lang=en#session/demo). The preview applies migrations on startup. Video analysis downloads model assets on first use. Account sign-in is supplied by the hosted platform.
 
-Editable browser sources are in [dist](dist), server routes in [worker](worker), and database migrations in [drizzle](drizzle). The build creates the Worker bundle locally.
+Editable browser sources are in [dist](dist), server routes in [worker](worker), and database migrations in [drizzle](drizzle). The build generates the optional [video decoder](scripts/court-decoder.js) bundle and the local Worker. Hosting configuration and private recordings stay outside this repository.
