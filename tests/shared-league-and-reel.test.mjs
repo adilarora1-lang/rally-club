@@ -77,3 +77,18 @@ test("only tags within selected ranges are copied and are placed on the edited t
     ]),
   );
 });
+test("forced errors stay separate from unforced errors in an edit", () => {
+  const s = {
+    duration: 40,
+    record: {
+      tags: [
+        { kind: "forced", at: 8 },
+        { kind: "error", at: 25 },
+      ],
+    },
+  };
+  for (const prompt of ["my forced errors", "フォーストエラー"])
+    assert.equal(ctx.suggestReel(s, prompt)[0].start, 6);
+  for (const prompt of ["my unforced errors", "アンフォーストエラー"])
+    assert.equal(ctx.suggestReel(s, prompt)[0].start, 23);
+});

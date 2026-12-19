@@ -167,3 +167,13 @@ test("practice highlights use detected strokes and keep gaps between drills", ()
   assert.equal(clip.end, 27);
   assert.equal(context.practiceHighlight(events.slice(0,2), job, 27), null);
 });
+test("fixed camera reviews refresh near-only results and retain decisions",async()=>{
+  context.state={uploads:[{id:"old",courtView:"right",matchDecisions:{saved:{kind:"shot"}}}]};
+  context.mediaDB=async()=>({strokeVersion:3,finished:true,items:[{id:"saved"},{id:"other"}]});
+  const scan=await context.readMatchScan("old");
+  assert.equal(scan.strokeVersion,4);
+  assert.equal(scan.finished,false);
+  assert.deepEqual(Array.from(scan.items,x=>x.id),["saved"]);
+  context.mediaDB=async()=>scan;
+  assert.equal(await context.readMatchScan("old"),scan);
+});
