@@ -3,36 +3,10 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import worker from "../dist/server/index.js";
+import { workerFixture } from "./worker-fixture.mjs";
 
 function gameFixture(t, resource = "games") {
-  const sqlite = new DatabaseSync(":memory:");
-  t.after(() => sqlite.close());
-  const dir = new URL("../drizzle/", import.meta.url);
-  for (const file of readdirSync(dir).filter(f => f.endsWith(".sql")).sort())
-    sqlite.exec(readFileSync(new URL(file, dir), "utf8"));
-  const DB = {
-    prepare(sql) {
-      const s = sqlite.prepare(sql);
-      return { bind: (...v) => ({
-        first: () => s.get(...v), all: () => ({ results: s.all(...v) }),
-        run: () => ({ meta: s.run(...v) }),
-      }) };
-    },
-    batch(statements) {
-      sqlite.exec("BEGIN");
-      try { const results = statements.map(s => s.run()); sqlite.exec("COMMIT"); return results; }
-      catch (e) { sqlite.exec("ROLLBACK"); throw e; }
-    },
-  };
-  const device = (account, cookie = crypto.randomUUID()) => async (path, body, endpoint = resource) => {
-    const origin = "https://club.test";
-    return worker.fetch(new Request(origin + "/api/" + endpoint + path, {
-      method: body ? "POST" : "GET",
-      headers: { origin, cookie: "rally_guest=" + cookie, "content-type": "application/json",
-        ...(account ? { "oai-authenticated-user-id": account } : {}) },
-      body: body && JSON.stringify(body),
-    }), { DB });
-  };
+  const { device, DB } = workerFixture(t, resource);
   const post = async (client) => {
     const r = await client("", { station: "Yoga", hostName: "Host", date: "2099-01-01", hour: "09:00",
       visibility: "unlisted", duration: 60, open: 3, fee: 0, booked: false, format: "doubles",
@@ -40,7 +14,7 @@ function gameFixture(t, resource = "games") {
     assert.equal(r.status, 201);
     return "/" + (await r.json()).id;
   };
-  return { device, post };
+  return { device, post, DB };
 }
 
 test("signed-in bookings follow the account across devices and stay private on a shared browser", async t => {
@@ -231,4 +205,246 @@ test("repeating a game checks ownership, prevents duplicate posts and keeps sour
   assert.deepEqual(await dates("?date=2099-01-03&date=2099-01-04&area=Yoga&level=7"),["2099-01-03","2099-01-04"]);
   assert.deepEqual(await dates("?date=2099-01-04"),["2099-01-04"]);
   assert.deepEqual(await dates("?date=2099-01-03&date=2099-01-04&format=singles"),[]);
+});
+
+test("private lists snapshot only approved mutual friends, never reserve places, and follow the account",async t=>{
+  const {device,post}=gameFixture(t);
+  const host=device("captain"),friend=device("friend"),other=device("other");
+  const circles=(client,body)=>client("",body,"circles");
+  const profile=async (client,name)=>(await (await client("/me",{name,years:5,level:"7",listed:true},"profiles")).json()).profile.id;
+  const owner=await profile(host,"Captain"),a=await profile(friend,"Friend"),b=await profile(other,"Other");
+  const act=(client,id,action)=>client("/friends",{id,action},"profiles");
+  const event=(await post(host)).slice(1);
+  assert.equal((await circles(device(null))).status,401);
+  const list={action:"save",members:[a],name:"Saturday tennis"};
+  await act(host,a,"request");
+  assert.equal((await circles(host,list)).status,409);
+  await act(friend,owner,"accept");
+  const {id}=await (await circles(host,list)).json();
+  assert.ok(id);
+  assert.equal((await (await circles(device("captain"))).json()).groups[0].name,list.name);
+  assert.equal((await circles(other,{action:"delete",id})).status,404);
+  const invite={action:"invite",id,members:[a],kind:"live",event};
+  assert.equal((await circles(host,{...invite,event:(await post(other)).slice(1)})).status,403);
+  assert.deepEqual(await (await circles(host,invite)).json(),{sent:1});
+  const history=await (await host("?history=1",undefined,"circles")).json();
+  assert.equal(history.groups[0].history[0].event,event);
+  assert.equal(history.groups[0].history[0].title,"Yoga");
+  await act(host,b,"request");await act(other,owner,"accept");
+  await circles(host,{...list,id,members:[a,b]});
+  assert.equal((await circles(host,invite)).status,409);
+  assert.deepEqual(await (await circles(other)).json(),{groups:[],invitations:[]});
+  assert.deepEqual(await (await circles(device("friend"))).json(),{groups:[],invitations:[{name:"Captain",kind:"live",event}]});
+  assert.deepEqual((await (await friend("/mine")).json()).items,[]);
+  await circles(friend,{action:"dismiss",event});
+  assert.deepEqual(await (await circles(host,{...invite,members:[a,b]})).json(),{sent:1});
+  assert.equal((await (await circles(friend)).json()).invitations.length,0);
+  await act(other,owner,"remove");
+  assert.equal((await (await circles(other)).json()).invitations.length,0);
+  const session=await host("",{requestKey:crypto.randomUUID(),date:"2099-01-02",venue:"Yoga",title:"Weekend",hostName:"QA",
+    slots:[{hour:"11:00",duration:60,capacity:4,court:"A",fee:500,level:"7"}]},"sessions");
+  const sessionId=(await session.json()).id;
+  assert.deepEqual(await (await circles(host,{...invite,kind:"session",event:sessionId})).json(),{sent:1});
+  assert.equal((await (await circles(friend)).json()).invitations[0].event,sessionId);
+  await host("/"+sessionId+"/cancel",{},"sessions");
+  assert.equal((await (await circles(friend)).json()).invitations.length,0);
+});
+
+// Product — shared session deadlines and one-use public places.
+const newSession = async (host, draft=sessionDraft()) => {
+  const r=await host("",draft);
+  assert.equal(r.status,201);
+  return "/"+(await r.json()).id;
+};
+const json = async response => (await response).json();
+const book = (client,path,slot=0) => client(path+"/join",{slot,name:"Private player"});
+const list = async (client,query="") => (await json(client("/spares"+query))).items;
+const publish = (host,path,slot=0) => host(path+"/publish",{slot,confirmed:true});
+const choiceAt = async (client,path) => (await json(client(path))).slots[0];
+
+test("host reserves selected slots once, repeat resets publication and checks self-overlaps", async t=>{
+  const {device}=gameFixture(t,"sessions"), host=device(), draft=sessionDraft();
+  draft.slots=draft.slots.map(s=>({...s,reserveSelf:true,format:"singles",capacity:2}));
+  draft.booked=true;
+  assert.equal((await host("",{...draft,slots:[draft.slots[0],{...draft.slots[0],court:"B"}]})).status,409);
+  const path=await newSession(host,draft);
+  const {slots,booked}=await json(host(path));
+  assert.equal(booked,true);
+  assert.deepEqual(slots.map(s=>[s.open,s.mine,s.format]),[[1,"confirmed","singles"],[1,"confirmed","singles"]]);
+  await host(path+"/leave",{slot:0});
+  assert.equal(await newSession(host,draft),path);
+  assert.equal((await choiceAt(host,path)).open,2);
+  await publish(host,path);
+  const copy=await newSession(host,{...draft,repeatOf:path.slice(1),visibility:"unlisted",confirmed:true,
+    requestKey:crypto.randomUUID(),booked:false,slots:draft.slots.map(s=>({...s,reserveSelf:false}))});
+  assert.equal((await choiceAt(host,copy)).mine,null);
+  assert.equal((await choiceAt(host,copy)).spareToken,undefined);
+  assert.equal((await json(host(copy))).booked,false);
+});
+
+test("idle expiry advances multiple turns, rejects stale actions and preserves the original clock",async t=>{
+  const {device}=gameFixture(t,"sessions"), host=device(), a=device(), b=device(), c=device(), d=device();
+  const now=Date.parse("2098-12-28T00:00:00Z");
+  t.mock.timers.enable({apis:["Date"],now});
+  const path=await newSession(host);
+  for (const p of [a,b,c,d]) await book(p,path);
+  await a(path+"/leave",{slot:0});
+  const first=await choiceAt(b,path);
+  assert.equal(first.offerUntil,now+1800000);
+  t.mock.timers.tick(3600000);
+  const [r1,r2,r3]=await Promise.all([b(path+"/accept",{slot:0,entry:first.entry}),
+    c(path+"/accept",{slot:0}),schedule(d)]);
+  assert.equal(r1.status,409);
+  assert.equal(r2.status,409);
+  assert.equal(r3[0].slots[0].offerUntil,now+5400000);
+  assert.equal((await json(b("/mine",undefined,"games"))).expired[0].entry,first.entry);
+  assert.equal((await choiceAt(b,path)).mine,null);
+  assert.equal((await choiceAt(d,path)).mine,"offered");
+  assert.equal((await publish(host,path)).status,409);
+  await d(path+"/decline",{slot:0,entry:(await choiceAt(d,path)).entry});
+  assert.equal((await choiceAt(host,path)).open,1);
+});
+
+test("scheduled sweep advances parallel holds in order, caps offers at start and blocks cancelled actions",async t=>{
+  const {device,DB}=gameFixture(t,"sessions"), host=device("host");
+  const players=Array.from({length:6},()=>device());
+  const now=Date.parse("2099-01-01T08:10:00+09:00");
+  t.mock.timers.enable({apis:["Date"],now});
+  const path=await newSession(host,{...sessionDraft(),slots:[{...court,capacity:2}]});
+  for (const p of players) await book(p,path);
+  await Promise.all(players.slice(0,2).map(p=>p(path+"/leave",{slot:0})));
+  assert.equal((await choiceAt(players[2],path)).offerUntil,now+1800000);
+  t.mock.timers.tick(1800000);
+  await worker.scheduled({}, {DB});
+  for (const p of players.slice(4)) {
+    const slot=await choiceAt(p,path);
+    assert.equal(slot.mine,"offered");
+    assert.equal(slot.offerUntil,now+3000000);
+  }
+  const entry=(await choiceAt(players[4],path)).entry;
+  const both=await Promise.all(["accept","decline"].map(action=>players[4](path+"/"+action,{slot:0,entry})));
+  assert.deepEqual(both.map(r=>r.status).sort(),[200,409]);
+  await host(path+"/cancel",{});
+  assert.equal((await players[5](path+"/accept",{slot:0})).status,409);
+  assert.equal((await choiceAt(players[5],path)).offerUntil,null);
+});
+
+test("spare listing and winner schedule never expose invitation, host, roster, notes or adjacent slots",async t=>{
+  const {device}=gameFixture(t,"sessions"),host=device("host"), guest=device(), other=device();
+  const draft={...sessionDraft(),title:"Hidden title",meeting:"Secret gate",hostName:"Private host",
+    slots:[{...court,format:"singles"},{...court,hour:"10:00",court:"Hidden court"}]};
+  const path=await newSession(host,draft);
+  await book(other,path,1);
+  assert.deepEqual(await list(guest),[]);
+  assert.equal((await publish(other,path)).status,403);
+  assert.equal((await host(path+"/publish",{slot:0})).status,400);
+  assert.equal((await publish(host,path)).status,200);
+  assert.equal((await publish(host,path,1)).status,409);
+  const [p]=await list(guest,"?format=singles&area=park&level=4&when=am&date=2099-01-01");
+  assert(p.token && p.token!==path.slice(1));
+  assert.deepEqual(await list(guest,"?format=doubles"),[]);
+  assert.equal((await guest("/spares/"+p.token+"/join",{name:"Public player"})).status,200);
+  assert.deepEqual(await list(other),[]);
+  const mine=await schedule(guest);
+  assert.equal(mine.length,1);
+  assert.equal(mine[0].spare,true);
+  assert.equal(mine[0].slots.length,1);
+  for (const value of [p,mine]) {
+    assert(!JSON.stringify(value).includes(path.slice(1)));
+    assert.doesNotMatch(JSON.stringify(value),/Hidden|Secret|Private|roster|meeting|outing|hostName|sessionId|entry|requestKey/);
+  }
+  assert.equal((await guest("/"+p.token)).status,404);
+  assert.equal((await choiceAt(host,path)).roster[0].name,"Public player");
+  assert.equal((await other("/spares/"+p.token+"/leave",{})).status,404);
+  await book(other,path);
+  await guest("/spares/"+p.token+"/leave",{});
+  assert.equal((await choiceAt(other,path)).mine,"offered");
+  assert.deepEqual(await list(other),[]);
+  assert.deepEqual(await schedule(guest),[]);
+});
+
+test("one single-use public place, even with extra capacity, and stale revocation cannot close a fresh listing",async t=>{
+  const {device}=gameFixture(t,"sessions"), host=device(),a=device(),b=device();
+  const path=await newSession(host,{...sessionDraft(),slots:[{...court,capacity:4}]});
+  await publish(host,path);
+  const [old]=await list(a);
+  const revoke={slot:0,token:old.token};
+  assert.equal((await a(path+"/revoke",revoke)).status,403);
+  assert.equal((await host(path+"/revoke",revoke)).status,200);
+  await publish(host,path);
+  assert.equal((await host(path+"/revoke",revoke)).status,409);
+  assert.equal((await a("/spares/"+old.token+"/join",{name:"A"})).status,409);
+  const [p]=await list(b);
+  const results=await Promise.all([a,b].map(c=>c("/spares/"+p.token+"/join",{name:"Guest"})));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await choiceAt(host,path)).open,3);
+  assert.deepEqual(await list(a),[]);
+  await publish(host,path);
+  const [next]=await list(a);
+  await host(path+"/cancel",{});
+  assert.deepEqual(await list(a),[]);
+  assert.equal((await device()("/spares/"+next.token+"/join",{name:"Guest"})).status,409);
+});
+
+test("private join and public join cannot overfill a court or bypass a queue",async t=>{
+  const {device}=gameFixture(t,"sessions"),host=device(),a=device(),b=device();
+  const path=await newSession(host);
+  await publish(host,path);
+  const [p]=await list(a);
+  await Promise.all([book(a,path),b("/spares/"+p.token+"/join",{name:"B"})]);
+  const slot=await choiceAt(host,path);
+  assert.equal(slot.roster.filter(e=>e.status==="confirmed").length,1);
+  assert.equal((await publish(host,path)).status,409);
+  assert.deepEqual(await list(a),[]);
+});
+
+test("migration only assigns a fresh deadline to legacy offers within capacity", t=>{
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  const dir=new URL("../drizzle/",import.meta.url);
+  for (const file of readdirSync(dir).filter(f=>f.endsWith(".sql") && f<"0010").sort())
+    db.exec(readFileSync(new URL(file,dir),"utf8"));
+  const now=Date.now();
+  const details=JSON.stringify({slots:[{capacity:2,start:now+86400000}]});
+  db.prepare("INSERT INTO court_sessions(id,host,request_key,details) VALUES(?,?,?,?)")
+    .run("test","host","request",details);
+  for (const player of ["confirmed","first","second"])
+    db.prepare("INSERT INTO court_entries(session,slot,player,name,confirmed) VALUES(?,?,?,?,?)")
+      .run("test",0,player,player,Number(player==="confirmed"));
+  db.exec(readFileSync(new URL("0012_session_places.sql",dir),"utf8"));
+  const [a,b,c]=db.prepare("SELECT offer_until FROM court_entries ORDER BY seq").all();
+  assert.equal(a.offer_until,null);
+  assert(Math.abs(b.offer_until-now-1800000)<3000);
+  assert.equal(c.offer_until,null);
+});
+
+test("only the original guest can link a public booking and linking never reveals private data",async t=>{
+  const {device}=gameFixture(t,"sessions"),host=device("host"),cookie=crypto.randomUUID();
+  const guest=device(null,cookie),linked=device("linked",cookie),second=device("linked");
+  const path=await newSession(host);
+  await publish(host,path);
+  const [p]=await list(guest), url="/spares/"+p.token;
+  assert.equal((await host(url+"/join",{name:"Host"})).status,409);
+  await guest(url+"/join",{name:"Guest"});
+  assert.equal((await second(url+"/claim",{})).status,404);
+  assert.equal((await linked(url+"/claim",{})).status,200);
+  assert.deepEqual(await schedule(guest),[]);
+  const mine=await schedule(second);
+  assert.equal(mine[0].slots[0].guestEntry,false);
+  assert(!JSON.stringify(mine).includes(path.slice(1)));
+  assert.equal((await guest(url+"/leave",{})).status,404);
+  assert.equal((await second(url+"/leave",{})).status,200);
+  assert.deepEqual(await list(guest),[]);
+});
+
+test("public claim and withdrawal race results in just one successful action",async t=>{
+  const {device}=gameFixture(t,"sessions"),host=device(),player=device();
+  const path=await newSession(host);
+  await publish(host,path);
+  const [{token}]=await list(player);
+  const results=await Promise.all([player("/spares/"+token+"/join",{name:"G"}),
+    host(path+"/revoke",{slot:0,token})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await choiceAt(host,path)).open,Number(results[1].status===200));
+  assert.deepEqual(await list(player),[]);
 });

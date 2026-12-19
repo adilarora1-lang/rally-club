@@ -1,16 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import worker from "../dist/server/index.js";
 
 async function profileTestApi() {
   const db = new DatabaseSync(":memory:");
-  for (const filename of ["0005_rapid_the_captain.sql", "0006_smiling_princess_powerful.sql"]) {
+  for (const filename of (await readdir(new URL("../drizzle/",import.meta.url))).filter(f => f.endsWith(".sql")).sort()) {
     db.exec(await readFile(new URL("../drizzle/" + filename, import.meta.url), "utf8"));
   }
   const env = {
     DB: {
+      batch: statements => statements.map(st => st.run()),
       prepare(sql) {
         const st = db.prepare(sql);
         return {
@@ -25,12 +26,12 @@ async function profileTestApi() {
       },
     },
   };
-  const api = (path, user, body) =>
+  const api = (path, user, body, origin="https://club.test", resource="profiles") =>
     worker.fetch(
-      new Request("https://club.test/api/profiles" + path, {
+      new Request("https://club.test/api/" + resource + path, {
         method: body ? "POST" : "GET",
         headers: {
-          origin: "https://club.test",
+          origin,
           "content-type": "application/json",
           ...(user ? { "oai-authenticated-user-id": user } : {}),
         },
@@ -98,4 +99,185 @@ test("friend requests require mutual consent and only involve the two players", 
   assert.deepEqual(await list("Alice"), []);
   assert.deepEqual(await list("Bob"), []);
   db.close();
+});
+
+// Exercise the built Worker against the full migration sequence, with synthetic accounts.
+async function discoveryFixture(t) {
+  const { db, api } = await profileTestApi();
+  t.after(() => db.close());
+  const date = new Date(Date.now() + 33*3600000).toISOString().slice(0,10);
+  const weekday = String(new Date(date).getUTCDay());
+  const plan = {action:"save", area:"Yoga", preference:"any", audience:"all", alerts:false, tolerance:1,
+    windows:[{day:date, from:"08:00", until:"11:00"}]};
+  const call = (user, v) => api("/discovery",user,v);
+  const read = async (user, v) => {
+    const response = await call(user,v);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const profile = async (user, listed=true, level="5") => (await (await api("/me",user,{
+    name:user, years:3, listed, level,
+  })).json()).profile.id;
+  const setup = async (user, overrides={}, level="5") => {
+    const id = await profile(user,true,level);
+    await read(user,{...plan,...overrides});
+    return id;
+  };
+  const invite = (id, starts=date+"T08:00") => ({action:"invite",id,starts,until:"11:00"});
+  return {db,api,call,read,profile,setup,plan,date,weekday,invite};
+}
+
+test("discovery requires explicit opt-in, valid Tokyo windows and a public profile",async t => {
+  const {api,call,read,profile,plan,date} = await discoveryFixture(t);
+  assert.deepEqual(await read(null),{signedIn:false});
+  assert.equal((await call(null,plan)).status,401);
+  await profile("A",false);
+  assert.equal((await call("A",plan)).status,403);
+  const id = await profile("A");
+  assert.equal((await read("A")).plan,null);
+  assert.equal((await api("/discovery","A",plan,"https://other.test")).status,403);
+  for (const bad of [{windows:[]},{windows:Array(8).fill(plan.windows[0])},{tolerance:3},
+    {audience:"public"},{area:"https://example.test"},{area:""},{preference:"invalid"},{alerts:1},
+    ...["2025-02-31","8","2000-01-01","2099-01-01"].map(day=>({windows:[{day,from:"10:00",until:"11:00"}]})),
+    {windows:[{day:date,from:"10:31",until:"11:00"}]}])
+    assert.equal((await call("A",{...plan,...bad})).status,400);
+  await read("A",plan);
+  assert.deepEqual((await read("A")).plan.windows,plan.windows);
+  for (const path of ["","/"+id]) assert.doesNotMatch(await (await api(path)).text(),/Yoga|windows|audience|alerts/);
+  await profile("A",false);
+  await profile("A");
+  assert.equal((await read("A")).plan,null);
+});
+
+test("search returns only shared time, area, preference and mutual level range, and respects friends",async t => {
+  const {api,read,setup,plan,weekday,date,call,invite} = await discoveryFixture(t);
+  const a = await setup("A",{preference:"singles"});
+  const b = await setup("B",{area:"YOGA Station",windows:[{day:weekday,from:"09:00",until:"13:00"}]},"6");
+  await setup("wrong place",{area:"Another"});
+  await setup("wrong format",{preference:"doubles"});
+  await setup("wrong level",{tolerance:0},"6");
+  await setup("wrong time",{windows:[{day:weekday,from:"10:40",until:"11:30"}]});
+  await setup("alerts",{audience:"off",alerts:true});
+  const search = filters => read("A",{action:"search",...filters}).then(x=>x.people);
+  assert.deepEqual(await search({}),[{id:b,name:"B",friend:0,level:"6",preference:"singles",starts:date+"T09:00",until:"11:00"}]);
+  for (const filter of [{q:"other"},{after:"09:01"},{level:"5"},{friends:true},{date:new Date(Date.now()+57*3600000).toISOString().slice(0,10)}])
+    assert.deepEqual(await search(filter),[]);
+  assert.equal((await call("A",invite(b))).status,409);
+  await read("B",{...plan,audience:"friends"});
+  await api("/friends","A",{id:b,action:"request"});
+  assert.deepEqual(await search({}),[]);
+  assert.equal((await call("A",invite(b))).status,409);
+  await api("/friends","B",{id:a,action:"accept"});
+  assert.equal((await search({friends:true,q:"b",date}))[0].id,b);
+  await read("A",invite(b));
+  await api("/friends","A",{id:b,action:"remove"});
+  assert.deepEqual((await read("B")).inbox,[]);
+  assert.deepEqual(await search({}),[]);
+});
+
+test("only invitees can respond once, opt-out and unlisting revoke invitations",async t => {
+  const {call,read,setup,invite,plan,profile} = await discoveryFixture(t);
+  const a = await setup("A"), b = await setup("B"), c = await setup("C");
+  assert.equal((await call("A",invite(a))).status,400);
+  await read("A",invite(b));
+  assert.equal((await call("B",invite(a))).status,409);
+  assert.equal((await call("A",invite(b))).status,409);
+  const {id} = (await read("B")).inbox[0];
+  assert.deepEqual((await read("C")).inbox,[]);
+  for (const user of ["C","A"]) assert.equal((await call(user,{action:"accept",id})).status,409);
+  await read("B",{action:"accept",id});
+  assert.equal((await call("B",{action:"decline",id})).status,409);
+  assert.equal((await read("A")).inbox[0].status,"accepted");
+  await read("A",{...plan,alerts:true});
+  assert.equal((await read("B")).inbox[0].status,"accepted");
+  await read("A",{action:"off"});
+  await read("A",plan);
+  assert.deepEqual((await read("B")).inbox,[]);
+  await read("A",invite(c));
+  const stale = (await read("C")).inbox[0];
+  await profile("A",false);
+  assert.equal((await call("C",{action:"accept",id:stale.id})).status,409);
+  assert.deepEqual((await read("C")).inbox,[]);
+});
+
+test("decline cooldown, withdrawal, per-player mutes and daily invite limits survive resets",async t => {
+  const {db,call,read,setup,invite,plan} = await discoveryFixture(t);
+  const a = await setup("A"), b = await setup("B");
+  await read("A",invite(b));
+  const {id} = (await read("B")).inbox[0];
+  await read("B",{action:"decline",id});
+  assert.equal((await read("A")).inbox[0].status,"declined");
+  db.prepare("UPDATE hit_invites SET created=created-172800000").run();
+  assert.equal((await call("A",invite(b))).status,409);
+  await read("B",{action:"mute",id:a});
+  assert.deepEqual((await read("A")).people,[]);
+  assert.deepEqual((await read("A")).inbox,[]);
+  assert.equal((await read("B")).muted[0].id,a);
+  await read("B",{action:"unmute",id:a});
+  for (let i=0;i<5;i++) {
+    const target = await setup("P"+i);
+    await read("A",invite(target));
+    const item = (await read("P"+i)).inbox[0];
+    await read("A",{action:"cancel",id:item.id});
+    assert.deepEqual((await read("P"+i)).inbox,[]);
+  }
+  await read("A",{action:"off"});
+  await read("A",plan);
+  assert.equal((await call("A",invite(await setup("C")))).status,409);
+});
+
+test("in-app alerts include only open compatible public games fitting the whole window",async t => {
+  const {api,read,setup,date} = await discoveryFixture(t);
+  await setup("A",{audience:"off",preference:"singles"});
+  const game = async (overrides={},user="host") => {
+    const res = await api("",user,{station:"Yoga Station",hostName:"Host",date,hour:"09:00",
+      visibility:"public",duration:60,open:1,fee:0,booked:false,format:"singles",level:"5",
+      requestKey:crypto.randomUUID(),...overrides},"https://club.test","games");
+    assert.equal(res.status,201);
+    return (await res.json()).id;
+  };
+  const match = await game();
+  for (const override of [{visibility:"unlisted"},{duration:121},{level:"8"},{station:"Elsewhere"},
+    {format:"doubles"},{hour:"07:00"}]) await game(override);
+  await game({},"A");
+  const cancel = await game(), full = await game();
+  await api("/"+cancel+"/cancel","host",{},"https://club.test","games");
+  await api("/"+full+"/join","guest",{name:"Guest"},"https://club.test","games");
+  assert.deepEqual((await read("A")).games,[]);
+  await read("A",{action:"alerts",alerts:true});
+  assert.deepEqual((await read("A")).games.map(g=>g.id),[match]);
+  const poll = async () => (await api("/discovery?alerts=1","A")).json();
+  assert.deepEqual(await poll(),{games:(await read("A")).games});
+  await read("A",{action:"alerts",alerts:false});
+  assert.deepEqual(await poll(),{games:[]});
+  assert.deepEqual((await read("A")).games,[]);
+});
+
+test("recipient cap is atomic, and changing availability revokes pending consent", async t => {
+  const {setup,read,call,invite,plan} = await discoveryFixture(t);
+  const target = await setup("Target");
+  for (let i=0;i<11;i++) await setup("Sender"+i);
+  const responses = await Promise.all(Array.from({length:11},(_,i)=>call("Sender"+i,invite(target))));
+  assert.equal(responses.filter(r=>r.status===200).length,10);
+  assert.equal(responses.filter(r=>r.status===409).length,1);
+  const inbox = (await read("Target")).inbox;
+  assert.equal(inbox.length,10);
+  await read("Target",{...plan,preference:"doubles"});
+  assert.deepEqual((await read("Target")).inbox,[]);
+  assert.equal((await call("Target",{action:"accept",id:inbox[0].id})).status,409);
+});
+
+test("date and time search can choose a later weekly slot, expired slots cannot be accepted", async t => {
+  const {setup,read,call,invite,weekday,date,db} = await discoveryFixture(t);
+  const windows = [{day:weekday,from:"08:00",until:"11:00"},{day:weekday,from:"17:00",until:"17:30"}];
+  await setup("Early",{windows});
+  const b = await setup("Late",{windows});
+  const {people} = await read("Early",{action:"search",date,after:"12:00"});
+  assert.equal(people[0].starts,date+"T17:00");
+  const result = await read("Early",{...invite(b,people[0].starts),until:people[0].until});
+  assert.equal(result.ok,true);
+  const {id} = (await read("Late")).inbox[0];
+  db.prepare("UPDATE hit_invites SET starts=? WHERE id=?").run("2000-01-01T17:00",id);
+  assert.deepEqual((await read("Late")).inbox,[]);
+  assert.equal((await call("Late",{action:"accept",id})).status,409);
 });
