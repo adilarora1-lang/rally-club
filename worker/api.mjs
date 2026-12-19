@@ -192,14 +192,16 @@ async function personalGames(db, who, guest) {
     ...JSON.parse(row.event), id:row.id, cancelled:!!row.cancelled,
     role:row.host === who || row.host === guest ? "host" : "player",
   }));
+  await settleOffers(db);
+  items.push(...await mySpareBookings(db,who,guest));
   const sessions = await db.prepare(`SELECT id,details,host,cancelled,
     (SELECT json_group_array(json_object('slot',e.slot,'confirmed',e.confirmed,
-      'browser',e.player<>?, 'entry',e.seq,
+      'offerUntil',e.offer_until,'browser',e.player<>?, 'entry',e.seq,
       'ahead',(SELECT COUNT(*) FROM court_entries q
         WHERE q.session=e.session AND q.slot=e.slot AND q.seq<e.seq)))
-      FROM court_entries e WHERE e.session=court_sessions.id AND e.player IN (?,?)) AS mine
+      FROM court_entries e WHERE e.session=court_sessions.id AND e.player IN (?,?) AND e.spare_id IS NULL) AS mine
     FROM court_sessions WHERE host IN (?,?) OR id IN
-      (SELECT session FROM court_entries WHERE player IN (?,?))`)
+      (SELECT session FROM court_entries WHERE player IN (?,?) AND spare_id IS NULL)`)
     .bind(who,who,guest,who,guest,who,guest).all();
   for (const row of sessions.results) {
     const d = JSON.parse(row.details), host = row.host === who || row.host === guest;
@@ -207,16 +209,23 @@ async function personalGames(db, who, guest) {
     const slots = d.slots.flatMap((slot,id) => {
       const e = entries.find(x => x.slot === id);
       if (!host && !e) return [];
-      const mine = !e ? null : e.confirmed ? "confirmed" : e.ahead < slot.capacity ? "offered" : "waiting";
-      return [{...slot,id,mine,entry:e?.entry,guestEntry:!!e?.browser,
-        position:mine === "waiting" ? e.ahead-slot.capacity+1 : 0}];
+      const mine = !e ? null : e.confirmed ? "confirmed" : e.offerUntil && !row.cancelled ? "offered" : "waiting";
+      return [{...slot,id,mine,offerUntil:e?.offerUntil,entry:e?.entry,guestEntry:!!e?.browser,
+        position:mine === "waiting" && !row.cancelled && slot.start>Date.now() ? e.ahead-slot.capacity+1 : 0}];
     }).sort((a,b) => a.start-b.start);
     if (!slots.length) continue;
     const next = slots.find(s => s.end > Date.now()) || slots.at(-1);
     items.push({...d,slots,id:row.id,session:true,station:d.title,hour:next.hour,
       starts:next.start,cancelled:!!row.cancelled,role:host ? "host" : "session"});
   }
-  return {items:items.sort((a,b) => a.starts-b.starts), signedIn:who !== guest};
+  const {results:expired}=await db.prepare(`SELECT x.entry,x.expired,s.details,x.slot
+    FROM expired_offers x JOIN court_sessions s ON s.id=x.session
+    WHERE x.player IN (?,?) AND x.expired>? AND s.cancelled=0 ORDER BY expired DESC LIMIT 10`)
+    .bind(who,guest,Date.now()-86400000).all();
+  return {expired:expired.map(x=>{
+    const d=JSON.parse(x.details);
+    return {entry:x.entry,expired:x.expired,venue:d.venue,court:d.slots[x.slot].court};
+  }),items:items.sort((a,b) => a.starts-b.starts), signedIn:who !== guest};
 }
 async function checkRepeat(db, who, v, session = false) {
   if (v.repeatOf === undefined) return;
@@ -263,6 +272,7 @@ export async function gamesAPI(r, env) {
     let result;
     if (path === "/api/session" && method === "GET")
       result = reply({ ready: true });
+    else if (path === "/api/circles") result = await circlesAPI(r,db,account,who);
     else if (path === "/api/sessions" || path.startsWith("/api/sessions/")) {
       if (method === "POST" && !account && !cookie) fail("cookies_required",403);
       result = await courtSessionsAPI(r,db,who,guest,!!account);

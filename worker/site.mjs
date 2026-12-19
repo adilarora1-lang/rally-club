@@ -1,4 +1,7 @@
 export default {
+  async scheduled(_event,env) {
+    await settleOffers(env.DB);
+  },
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (/^\/api\/profiles(?:\/|$)/.test(pathname)) return profilesAPI(request,env);
