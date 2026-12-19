@@ -107,5 +107,81 @@ export const courtEntries = sqliteTable("court_entries", {
   player: text("player").notNull(),
   name: text("name").notNull(),
   confirmed: integer("confirmed").notNull(),
+  offerUntil: integer("offer_until"),
+  spareId: text("spare_id"),
 }, t => [uniqueIndex("session_slot_player").on(t.session,t.slot,t.player),
-  index("session_player").on(t.player,t.session)]);
+  index("session_player").on(t.player,t.session),
+  index("session_offer_expiry").on(t.offerUntil),
+  uniqueIndex("claimed_spare").on(t.spareId)]);
+
+// A listing is single-use. Its public token remains on the winning entry so
+// that player can manage the reservation without the private invitation.
+export const sparePlaces = sqliteTable("spare_places", {
+  token: text("token").primaryKey(),
+  session: text("session").notNull().references(() => courtSessions.id),
+  slot: integer("slot").notNull(),
+}, t => [uniqueIndex("one_open_spare").on(t.session)]);
+
+export const expiredOffers = sqliteTable("expired_offers", {
+  entry: integer("entry").primaryKey(),
+  player: text("player").notNull(),
+  session: text("session").notNull().references(() => courtSessions.id),
+  slot: integer("slot").notNull(),
+  expired: integer("expired").notNull(),
+}, t => [index("recent_expiry").on(t.player,t.expired)]);
+
+// Private invitation lists. Sending snapshots the approved recipients, so
+// changing a list never silently shares an existing game with new members.
+export const regularGroups = sqliteTable("regular_groups", {
+  id: text("id").primaryKey(),
+  owner: text("owner").notNull(),
+  name: text("name").notNull(),
+  members: text("members").notNull(),
+}, t => [index("regular_group_owner").on(t.owner)]);
+
+export const groupInvites = sqliteTable("group_invites", {
+  sender: text("sender").notNull(),
+  recipient: text("recipient").notNull(),
+  event: text("event").notNull(),
+  kind: text("kind").notNull(),
+  expires: integer("expires").notNull(),
+  dismissed: integer("dismissed").notNull().default(0),
+}, t => [
+  primaryKey({columns:[t.sender,t.recipient,t.event]}),
+  index("active_group_invites").on(t.recipient,t.expires),
+]);
+export const groupEvents = sqliteTable("group_events", {
+  groupId: text("group_id").notNull().references(()=>regularGroups.id,{onDelete:"cascade"}),
+  event: text("event").notNull(),
+  kind: text("kind").notNull(),
+  starts: integer("starts").notNull(),
+},t=>[primaryKey({columns:[t.groupId,t.event]})]);
+
+export const playerDiscovery = sqliteTable("player_discovery", {
+  player: text("player").primaryKey().references(() => playerProfiles.id),
+  revision: text("revision").notNull(),
+  area: text("area").notNull(),
+  areaKey: text("area_key").notNull(),
+  preference: text("preference").notNull(),
+  tolerance: integer("tolerance").notNull(),
+  windows: text("windows").notNull(),
+  audience: text("audience").notNull(),
+  alerts: integer("alerts").notNull(),
+}, t => [index("player_discovery_area").on(t.areaKey, t.audience)]);
+
+export const hitInvites = sqliteTable("hit_invites", {
+  id: text("id").primaryKey(),
+  sender: text("sender").notNull().references(() => playerProfiles.id),
+  recipient: text("recipient").notNull().references(() => playerProfiles.id),
+  senderRevision: text("sender_revision").notNull(),
+  recipientRevision: text("recipient_revision").notNull(),
+  starts: text("starts").notNull(),
+  until: text("until").notNull(),
+  status: text("status").notNull(),
+  created: integer("created").notNull(),
+}, t => [index("hit_sent").on(t.sender, t.created), index("hit_received").on(t.recipient, t.created)]);
+
+export const discoveryMutes = sqliteTable("discovery_mutes", {
+  player: text("player").notNull().references(() => playerProfiles.id),
+  muted: text("muted").notNull().references(() => playerProfiles.id),
+}, t => [primaryKey({ columns: [t.player, t.muted] })]);
