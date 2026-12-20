@@ -394,9 +394,9 @@ function waitlistPreview() {
 function organisePreview() {
   return `<section class="section homeStory"><div class="stack">
     <h2>${txt("仲間とコートに集まろう", "Get your friends on court")}</h2>
-    <strong>${txt("仲間25人。コート3面。招待リンクは1つ。", "25 friends. Three courts. One link.")}</strong>
-    <p>${txt("LINEで招待を送り、各自が時間とコートを選択。空きが出ると順番に枠を確保します。参加者はページで空きを確認し、参加を確定します。", "Share one invitation in LINE. Everyone picks a time and court. When someone cancels, the next player checks the page and accepts the held place.")}</p>
-    <div class="actions">${link(txt("合同練習のデモ", "Try a shared session"),"session/demo")}${link(txt("リーグに参加・作成", "Join or start a league"),"clubs","link")}</div>
+    <strong>${txt("コート1面。定員4人。招待リンクは1つ。", "One court. Four spots. One link.")}</strong>
+    <p>${txt("コートが取れたら、LINEグループに招待リンクをシェア。満員でも、同じリンクからキャンセル待ちができます。空きが出たら、キャンセル待ちの先頭の人に最長30分間、枠を確保します。", "Got a court? Share one link in your LINE group. Friends can join the game or the waitlist. If someone cancels, the next player has up to 30 minutes to accept.")}</p>
+    <div class="actions">${link(txt("キャンセル待ちを試す", "Try the waitlist"),"session/demo")}${link(txt("リーグに参加・作成", "Join or start a league"),"clubs","link")}</div>
   </div>${waitlistPreview()}</section>`;
 }
 function analysisPreview() {
