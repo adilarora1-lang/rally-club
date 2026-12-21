@@ -203,3 +203,9 @@ export const lineWaitlist = sqliteTable("line_waitlist", {
   index("line_pending").on(t.status,t.nextTry),
   index("line_recipient").on(t.recipient)
 ]);
+
+// One private game-finder preset per account, independent of public profiles.
+export const finderPlaces = sqliteTable("finder_places", {
+  owner: text("owner").primaryKey(),
+  places: text("places").notNull(),
+});
