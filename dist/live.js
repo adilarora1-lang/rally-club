@@ -9,6 +9,7 @@ function liveError(code) {
       "未来の開始日時を指定してください。",
       "Choose a start time in the future.",
     ],
+    schedule_conflict: ["同じ時間帯に別の参加予定があります。ホームで予定を確認してください。","You’re already playing at that time. Check your schedule on Home."],
     full: ["満員です。", "This game is full."],
     closed: ["受付は終了しました。", "This game is closed."],
     not_found: [
@@ -102,10 +103,14 @@ function scheduleGroups(items, now) {
   const next = index >= 0 ? upcoming.splice(index,1)[0] : null;
   return {offers:offers.sort(byTime),next,upcoming,waiting:waiting.sort(byTime),previous:previous.sort(byTime).reverse()};
 }
+function gameRoute(g, slot) {
+  if (!g.session) return "live/" + g.id;
+  return "session/" + g.id + (Number.isInteger(slot) ? "?slot=" + slot : "");
+}
 function scheduleCard({game:g,slot,slots}, kind, now) {
   if (g.spare) return spareScheduleCard(g,slot,now);
   const offer = kind === "offer", past = kind === "past";
-  const routeId = (g.session ? "session/" : "live/") + g.id;
+  const routeId = gameRoute(g, slot.id);
   const view = link(txt("詳細を見る", "View game"),routeId,"btn small" + (offer ? "" : " primary"));
   const labels = sessionLabels();
   const slotLine = s => {
@@ -143,7 +148,7 @@ function myLiveGames(games,signedIn) {
   const group = (title, entries, kind) => entries.length ? `<section class="scheduleGroup">
     <h2>${title}</h2>${entries.map(x => scheduleCard(x,kind,now)).join("")}</section>` : "";
   const empty = `<section class="scheduleEmpty"><h2>${txt("これからの予定はありません","No upcoming games")}</h2>
-    <div class="actions">${link(txt("ゲームを探す","Find a game"),"play","btn primary")}${btn(txt("ゲームを募集","Organise a game"),"postoptions")}</div></section>`;
+    <div class="actions">${link(txt("参加できる募集を探す","Find a game"),"play","btn primary")}${btn(txt("参加者を募集する","Organise a game"),"postoptions")}</div></section>`;
   if (!games.length) return route() === "home" && !$("#main .hero") ? empty : "";
   return `<div class="bookingList">
     ${group(txt("返答が必要です","Needs your response"), offers, "offer")}
@@ -189,50 +194,152 @@ function audienceDescription(scope) {
   return txt("この端末だけで試せるデモです。", "This practice game is saved on this device.");
 }
 function publicGameList(mode) {
-  return `<div id="public-games" class="games" data-mode="${mode}" aria-live="polite">${meta(txt("募集中のゲームを読み込み中…", "Loading open games…"))}</div>`;
+  return `<div id="public-games" class="games" data-mode="${mode}" data-spare-places aria-live="polite">${meta(txt("募集中の枠を確認中…","Checking availability…"))}</div>`;
 }
-function publicGameRow(g) {
-  const details = [
-    fmt(g.format), lvl(g.level), g.booked ? txt("コート確保済", "Court booked") : txt("コート未定", "Court pending"),
-    "¥" + Number(g.fee).toLocaleString(), txt("残り" + g.remaining + "枠", g.remaining + (g.remaining === 1 ? " spot open" : " spots open")),
-  ];
-  return `<div class="row"><div><div class="gameTitle">${dayLabel(g.date)} · ${esc(g.hour)} · ${esc(g.station)}</div>${meta(details.join(" · "))}</div>${link(txt("詳細を見る", "View game"), "live/" + g.id, "btn small")}</div>`;
-}
-async function loadPublicGames(cursor = "") {
-  const el = $("#public-games");
-  if (!el) return;
-  const mode = el.dataset.mode;
-  const params = new URLSearchParams(mode === "finder" ? gameFilters : {preview: "1"});
-  if (mode === "finder" && gameFilters.weekend) {
+function finderParams(filters) {
+  const params = new URLSearchParams();
+  for (const key of ["area","format","when","level","date"])
+    if (filters[key]) params.set(key,filters[key]);
+  if (filters.level && filters.flex) params.set("flex",filters.flex);
+  if (filters.weekend) {
     params.delete("date");
     for (const date of weekendDates(tokyoToday())) params.append("date",date);
   }
-  if (mode === "preview" && featuredFormat !== "all") params.set("format", featuredFormat);
-  if (cursor) params.set("after", cursor);
-  const version = Number(el.dataset.version || 0) + 1;
-  el.dataset.version = version;
-  try {
-    const { items, next } = await liveFetch("games?" + params);
-    if (!el.isConnected || Number(el.dataset.version) !== version) return;
-    if (!cursor) el.replaceChildren();
-    el.querySelector("[data-a=publicmore]")?.remove();
-    el.insertAdjacentHTML("beforeend", items.map(publicGameRow).join(""));
-    if (!el.children.length) {
-      const filtered = mode === "finder" ? filterDescription() : featuredFormat !== "all";
-      const message = filtered ? txt("該当するゲームがありません。条件を広げてみましょう。","No matches. Try a wider search.") :
-        txt("現在、募集中のゲームはありません。自分で募集してみませんか？","No open games right now. You can organise one.");
-      const action = filtered ? (mode === "finder" ? btn(txt("すべて表示","Show all games"),"resetfilters","small") :
-        btn(txt("すべて表示","Show all games"),"featured","small","all")) :
-        btn(txt("ゲームを募集","Organise a game"),"postoptions","small");
-      el.innerHTML = `<div class="gameEmpty">${meta(message)}${action}</div>`;
+  return params;
+}
+function listingStart(g) {
+  return g.start ?? Date.parse(g.date+"T"+g.hour+":00+09:00");
+}
+function publicGameRow(g) {
+  const start = listingStart(g);
+  const time = g.end || g.duration ? timeRange(start,g.end || start+g.duration*60000) : g.hour;
+  const place = [...new Set([g.station,g.venue,g.court].filter(Boolean))].map(esc).join(" · ");
+  const format = sessionFormat(g.format);
+  const open = g.remaining>0;
+  const status = open ? txt("残り"+g.remaining+"人",g.remaining+(g.remaining===1?" spot left":" spots left")) :
+    txt("満員・キャンセル待ち","Full · Waitlist");
+  const details = [format,g.level ? lvl(String(g.level)) : txt("レベル不問","All levels"),
+    g.booked ? txt("コート確保済み","Court booked") : txt("コート未定","Court to be confirmed"),
+    g.fee ? "¥"+Number(g.fee).toLocaleString()+txt("／人"," per player") : txt("無料","Free")];
+  const action = g.spare ? spareJoinForm(g) :
+    link(open ? txt("詳細・参加","View game") : txt("キャンセル待ちへ","View waitlist"),
+      gameRoute(g,g.slot),"btn small");
+  return `<article class="finder-row" data-source="${g.spare?"spare":g.session?"session":"game"}">
+    <div><div class="gameTitle">${dayLabel(g.date)} · ${esc(time)} JST</div>
+    <strong>${place}</strong>${meta(details.join(" · "))}</div>
+    <div class="finder-join"><strong>${status}</strong>${action}</div></article>`;
+}
+function mergedListings(games, sessions, spares) {
+  // Never derive a private invitation ID from an anonymous spare token.
+  const rows = [
+    ...games.map(g=>({...g,session:false,spare:false})),
+    ...sessions.map(g=>({...g,session:true,spare:false})),
+    ...spares.map(({token,venue,court,date,hour,start,end,level,fee,format,booked})=>
+      ({token,venue,court,date,hour,start,end,level,fee,format,booked,remaining:1,spare:true})),
+  ];
+  return rows.filter(g=>g.remaining>0 || (g.session && g.waitlist && g.remaining===0))
+    .sort((a,b)=>listingStart(a)-listingStart(b));
+}
+async function finderInventory(params, active) {
+  const feed = async path => {
+    const query = new URLSearchParams(params);
+    const items = [], seen = new Set();
+    while (active()) {
+      const page = await liveFetch(path+"?"+query);
+      if (!Array.isArray(page.items)) throw Error("invalid_list");
+      items.push(...page.items);
+      if (!page.next) break;
+      if (seen.has(page.next)) throw Error("invalid_cursor");
+      seen.add(page.next);
+      query.set("after",page.next);
     }
-    if (mode === "finder" && next)
-      el.insertAdjacentHTML("beforeend", btn(txt("もっと見る", "Show more games"), "publicmore", "small", next));
-  } catch {
-    if (!el.isConnected || Number(el.dataset.version) !== version) return;
-    if (cursor) toast(liveError());
-    else el.innerHTML = meta(txt("公開ゲームを読み込めませんでした。", "Couldn’t load public games.")) + btn(txt("再試行", "Retry"), "publicmore", "small");
+    return items;
+  };
+  const responses = await Promise.allSettled(["games","sessions/public","sessions/spares"].map(feed));
+  return {items:mergedListings(...responses.map(r=>r.value || [])),
+    incomplete:responses.some(r=>r.status==="rejected")};
+}
+function nearestAlternatives(items, params) {
+  // Prefer a single change to the search. Rank by shared area and time,
+  // without claiming a physical distance between stations.
+  const dates=params.getAll("date");
+  const area=params.get("area"), matches=area && publicAreaFilter(area);
+  const [from,until]=publicTimeBounds(params.get("when"));
+  const levels=publicLevelRange(params);
+  const score=g=>{
+    const changes=[];
+    if (matches && ![g.station,g.venue,g.court].some(n=>n && matches(n))) changes.push("area");
+    if (dates.length && !dates.includes(g.date)) changes.push("date");
+    if (g.hour<from || g.hour>=until) changes.push("when");
+    if (params.get("format") && params.get("format")!==g.format) changes.push("format");
+    if (levels.length && g.level && !levels.includes(tennisLevel(String(g.level)))) changes.push("level");
+    const days = dates.length ? Math.min(...dates.map(d=>Math.abs(Date.parse(d)-Date.parse(g.date))))/86400000 : 0;
+    return {g,changes,rank:changes.length*100+(changes.includes("area")?30:0)+Math.min(days,28)};
+  };
+  return items.filter(g=>g.remaining>0).map(score).filter(x=>x.changes.length===1)
+    .sort((a,b)=>a.rank-b.rank || listingStart(a.g)-listingStart(b.g)).slice(0,3);
+}
+function renderInventory(el) {
+  const {items,incomplete,alternatives,filtered} = el._inventory;
+  const finder=el.dataset.mode==="finder";
+  const open=items.filter(g=>g.remaining>0);
+  const places=open.reduce((n,g)=>n+Number(g.remaining),0);
+  const hero=$("#finder-home-count");
+  if (hero) hero.textContent=incomplete ? "" : filtered ?
+    txt("該当 "+places+"人",places+(places===1?" matching spot":" matching spots")) :
+    txt("空き "+places+"人",places+(places===1?" spot open":" spots open"));
+  const count=txt(open.length+"件・空き"+places+"人",open.length+(open.length===1?" listing":" listings")+" · "+places+(places===1?" spot":" spots"));
+  let html = incomplete ? '<div class="gameEmpty">'+meta(txt("一部の募集を確認できませんでした。","Some listings couldn’t be checked."))+
+    btn(txt("再試行","Retry"),"publicmore","small")+'</div>' : "";
+  if (items.length && !incomplete) html+=`<p class="finder-count">${count}${items.length>open.length ?
+    txt("・キャンセル待ち"+(items.length-open.length)+"件"," · "+(items.length-open.length)+" with a waitlist only"):""}</p>`;
+  if (!items.length && !incomplete) {
+    const message=filtered ? txt("この条件に合う募集はまだありません。","No games match these filters yet.") :
+      txt("現在、参加できる募集はありません。","No open games right now.");
+    html+='<div class="gameEmpty">'+meta(message)+'<div class="actions">'+
+      (finder?"":link(txt("テニスできる日時を登録","I’m free to play"),"play?availability=1","btn primary small"))+
+      link(txt("招待を試す","Try a private invite"),"session/demo","link")+'</div></div>';
   }
+  html+=items.slice(0,el._shown).map(publicGameRow).join("");
+  if (items.length>el._shown)
+    html+=finder ? btn(txt("もっと見る","Show more games"),"publicmore","small","more") :
+      link(txt("すべての募集を見る","See all games"),"play","btn small");
+  if (alternatives.length) {
+    const labels={area:txt("別のエリア","Different area"),format:txt("別の種目","Different format"),
+      when:txt("別の時間帯","Different time"),date:txt("別の日","Different date"),level:txt("別のレベル","Different level")};
+    html+=`<section class="finder-alternatives"><h3>${txt("条件を1つ変えると","One filter away")}</h3>
+      ${alternatives.map(({g,changes})=>`<div><span class="finder-difference">${labels[changes[0]]}</span>${meta(dayLabel(g.date)+" · "+esc(g.hour)+" · "+esc(g.venue||g.station)+" · "+sessionFormat(g.format)+(g.level?" · "+lvl(String(g.level)):""))}${btn(txt("この条件を外す","Remove this filter"),"broaden","small",changes[0])}</div>`).join("")}</section>`;
+  }
+  // Keep an unfinished spare-place name through refreshes and pagination.
+  const drafts=new Map([...el.querySelectorAll(".spareForm")].map(f=>[f.dataset.token,f.elements.player.value]));
+  el.innerHTML=html;
+  for (const form of el.querySelectorAll(".spareForm"))
+    if (drafts.has(form.dataset.token)) form.elements.player.value=drafts.get(form.dataset.token);
+}
+async function loadPublicGames(cursor = "") {
+  const el = $("#public-games");
+  if (!el || el.querySelector(".spareForm button:disabled")) return;
+  if (cursor==="more" && el._inventory) {
+    el._shown+=30;
+    renderInventory(el);
+    return;
+  }
+  const version = el._version = (el._version||0)+1;
+  const active = () => el.isConnected && el._version===version;
+  const params = finderParams(currentFinderFilters());
+  const result = await finderInventory(params,active);
+  if (!active()) return;
+  const filtered = !!params.toString();
+  let alternatives = [];
+  if (!result.incomplete && filtered && !result.items.some(g=>g.remaining>0)) {
+    const other = await finderInventory(new URLSearchParams(),active);
+    if (!active()) return;
+    alternatives = nearestAlternatives(other.items,params);
+  }
+  if (el.querySelector(".spareForm button:disabled")) return;
+  el._inventory={...result,filtered,alternatives};
+  el._shown=el.dataset.mode==="finder" ? el._shown||30 : 3;
+  renderInventory(el);
 }
 function calendarLink(g) {
   const compact = (ms) =>
@@ -255,7 +362,7 @@ function calendarLink(g) {
       g.details,
       g.hostName && txt("主催者", "Host") + " · " + g.hostName,
       "¥" + g.fee,
-      g.spare ? location.origin + "/#home" : g.session ? location.origin + "/?outing=" + g.id : canonicalGame(g.id),
+      g.spare ? location.origin + "/#home" : g.session ? location.origin + (g.visibility==="public" ? "/#session/" : "/?outing=") + g.id : canonicalGame(g.id),
     ]
       .filter(Boolean)
       .join("\n"),
@@ -375,6 +482,13 @@ async function loadLive(id) {
           : g.remaining
             ? g.remaining + txt("枠募集中", g.remaining === 1 ? " spot open" : " spots open")
             : txt("満員", "Full");
+    const active=!g.cancelled && !g.closed;
+    const share=active ? '<div class="actions">'+
+      btn(txt("招待リンクをコピー","Copy invite link"),"livecopy",g.isHost?"primary":"",id)+
+      '<a class="btn" rel="noopener noreferrer" target="_blank" href="'+esc(line)+'">'+txt("LINEで共有","Share on LINE")+'</a></div>' : "";
+    const calendar=active && g.joined ?
+      '<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(calendarLink(g))+'">'+
+        txt("Google カレンダーに追加","Add to Google Calendar")+'</a>' : "";
     el.innerHTML =
       heading(
         esc(g.station) + " · " + fmt(g.format),
@@ -404,6 +518,7 @@ async function loadLive(id) {
             : txt("コート未定", "Court pending")),
       ) +
       eventInfo(g) +
+      (g.isHost ? share : calendar) +
       (g.isHost
         ? "<h3>" +
           txt("参加者", "Guest list") +
@@ -425,37 +540,17 @@ async function loadLive(id) {
               txt("参加を確定", "Confirm my spot") +
               "</button></form>"
             : "") +
-      bookingAccountControls(g) +
-      (g.isHost && !g.cancelled && !g.closed
-        ? btn(txt("ゲーム全体を中止", "Cancel for everyone"), "livecancel", "small", id)
-        : "") +
+      (g.isHost || g.joined || g.claimable ? bookingAccountControls(g) :
+        !active || !g.remaining ? link(txt("他の募集を見る","Find another game"),"play","btn primary") : "") +
       '</section><aside class="card pad stack"><h2>' +
-      txt("招待とカレンダー", "Invite & calendar") +
+      txt("招待と公開範囲", "Invitation and audience") +
       "</h2>" +
-      (g.isHost && g.signedIn && !g.cancelled && !g.closed && !g.claimable ? inviteGroupButton("live",id) : "") +
-      (g.isHost ? btn(txt("このゲームを再募集", "Repeat game"),"repeatgame","",id) : "") +
       "<strong>" + (g.visibility === "public" ? txt("一般公開", "Public on Rally Club") : txt("リンク限定", "Link only")) + "</strong>" +
       meta(audienceDescription(g.visibility)) +
-      '<div class="actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="' +
-      esc(line) +
-      '">' +
-      txt("LINEで共有", "Share on LINE") +
-      "</a>" +
-      btn(txt("リンクをコピー", "Copy game link"), "livecopy", "", id) +
-      "</div>" +
-      (!g.cancelled
-        ? '<a class="btn" target="_blank" rel="noopener noreferrer" href="' +
-          esc(calendarLink(g)) +
-          '">' +
-          txt("Google カレンダーに追加", "Add to Google Calendar") +
-          "</a>" +
-          meta(
-            txt(
-              "Googleで保存してください。最新の開催情報はこのページで確認できます。",
-              "Save the event in Google Calendar. Check this game page for the latest status.",
-            ),
-          )
-        : "") +
+      (g.isHost ? "" : share) +
+      (g.isHost && g.signedIn && active && !g.claimable ? inviteGroupButton("live",id) : "") +
+      (g.isHost ? btn(txt("このゲームを再募集", "Repeat game"),"repeatgame","",id) : "") +
+      (g.isHost && active ? btn(txt("ゲーム全体を中止","Cancel for everyone"),"livecancel","small",id) : "") +
       "</aside></div>";
   } catch (e) {
     if (el.isConnected && version === liveViewVersion)

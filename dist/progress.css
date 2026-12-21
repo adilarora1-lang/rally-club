@@ -182,3 +182,59 @@
     margin-top: 12px;
   }
 }
+
+.playerDashboard .progressLinks {
+  margin-top: 12px;
+}
+.playerDashboard .progressEntry {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.playerDashboard .progressEntry p {
+  margin: 0;
+}
+.playerDashboard .progressReplay,
+.playerDashboard .progressContinue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.playerDashboard .progressReplay span {
+  color: var(--muted);
+}
+.playerDashboard .progressDrill {
+  border-left: 4px solid var(--green);
+  padding: 4px 12px;
+}
+.playerDashboard .practiceGoal .actions,
+.playerDashboard .afterPlaying .actions {
+  margin-top: 8px;
+}
+.playerDashboard .bookingList > details > .scheduleGroup {
+  margin-top: 16px;
+}
+.playerDashboard .bookingList > .scheduleEmpty {
+  display: none;
+}
+.playerDashboard .replayIndex .link {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+#log-session .field {
+  min-width: 0;
+}
+
+@media (max-width: 395px) {
+  #mobile.bottom a[href="#profile"] {
+    font-size: 0.69rem;
+  }
+}
+.playerDashboard .personalMonth:has([data-progress="log"].primary) {
+  margin-top: 16px;
+}
+.playerDashboard:has(.bookingList > .card .afterPlaying)
+  .personalMonth:has([data-progress="log"].primary)
+  > p {
+  display: none;
+}

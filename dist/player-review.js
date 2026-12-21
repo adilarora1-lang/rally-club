@@ -8,41 +8,26 @@ function myGameReview() {
   const reviewed = matches.filter((r) => ownMatchTags(r).length);
   const latest = matches[0];
   const tags = reviewed.flatMap(ownMatchTags);
+  const { cue = "", pin } = readPractice();
+  const { moments, best, selected } = progressClip(reviewed, pin);
+  queueMicrotask(watchProgressSchedule);
   let body = heading(
-    txt("マイゲーム", "My game"),
+    txt("上達の記録", "My progress"),
     meta(
       txt(
-        "このブラウザに保存した試合と練習テーマ",
-        "Your match reviews and practice focus on this device",
+        "アカウントに紐づけた予約は他の端末でも確認できます。ゲスト予約、プレーの記録、練習テーマ、未共有の動画はこのブラウザのみです。元の動画は保管してください。",
+        "Bookings linked to your account sync across devices. Guest bookings, logs, goals and private videos stay in this browser. Keep your original files.",
       ),
-    ),
-  );
-  body += progressPanel();
-  body +=
-    '<div class="gameOverview card pad stack"><h2>' +
-    (latest
-      ? esc(latest.name)
-      : txt("最初の試合を振り返ろう", "Review your first match")) +
-    "</h2>" +
-    meta(
-      latest
-        ? txt("最近追加した試合", "Most recently added match")
-        : txt(
-            "試合動画を選び、自分のショットを1つ確認すると、ここに記録されます。",
-            "Add a match and confirm one shot for yourself to start your record.",
-          ),
     ) +
-    '<div class="actions">' +
-    (latest
-      ? link(
-          txt("レビューを続ける", "Continue review"),
-          "recording/" + latest.id,
-          "btn primary",
-        )
-      : btn(txt("試合動画を追加", "Add a match"), "upload", "primary")) +
-    link(txt("選手プロフィール", "My player profile"), "account", "btn") +
-    link(txt("友だち・申請", "Friends & requests"), "friends", "btn") +
-    "</div></div>";
+      '<div class="actions progressLinks">' +
+      link(txt("ホームで予定を見る", "My schedule on Home"), "home", "link") +
+      "</div>",
+  );
+  body += '<div id="my-live-games"></div>';
+  if (!latest) body += progressPanel();
+  body += progressReview(latest, best, selected);
+  body += progressPractice(tags, cue);
+  if (latest) body += progressPanel();
   if (reviewed.length) {
     const kinds = ["winner", "error", "forced", "fault"];
     body +=
@@ -111,46 +96,37 @@ function myGameReview() {
           "</tbody></table></div>"
         : "") +
       "</section>";
-    const moments = reviewed
-      .flatMap((r) =>
-        ownMatchTags(r)
-          .slice()
-          .reverse()
-          .map((t) => ({ r, t })),
-      )
-      .slice(0, 5);
-    body +=
-      '<section class="section card pad stack replayIndex"><h2>' +
-      txt("もう一度見る", "Watch it back") +
-      "</h2>" +
-      moments
-        .map(({ r, t }) =>
-          link(
-            esc(tagLabel(t)) + " · " + time(t.at) + " · " + esc(r.name),
-            "recording/" + r.id + "?panel=stats&t=" + t.at,
-            "link",
-          ),
-        )
-        .join("") +
-      "</section>";
+    const recent = moments.filter((m) => m !== best).slice(0, 5);
+    if (recent.length)
+      body +=
+        '<section class="card pad stack replayIndex"><h2>' +
+        txt("その他の場面", "More clips") +
+        "</h2>" +
+        recent
+          .map(
+            (m) =>
+              '<div class="spread wrap">' +
+              link(
+                esc(tagLabel(m.t)) +
+                  " · " +
+                  time(m.t.at) +
+                  " · " +
+                  esc(m.r.name),
+                replayPath(m),
+                "link",
+              ) +
+              pinButton(m) +
+              "</div>",
+          )
+          .join("") +
+        "</section>";
   }
   body +=
-    '<section class="section card pad stack"><h2>' +
-    txt("次の練習テーマ", "Next time on court") +
-    '</h2><form class="stack" id="practice-cue"><label class="field">' +
-    txt("練習したいことを1つ", "One thing to practise") +
-    '<input name="cue" maxlength="120" value="' +
-    esc(readPractice().cue || "") +
-    '" placeholder="' +
-    txt(
-      "例：セカンドサーブのトスを安定させる",
-      "e.g. Keep my toss steady on second serves",
-    ) +
-    '"></label><div class="actions"><button class="btn small">' +
-    txt("保存", "Save focus") +
-    "</button>" +
-    btn(txt("練習動画を追加", "Review a practice clip"), "practice") +
-    '</div><span role="status"></span></form></section>';
+    '<div class="actions progressLinks">' +
+    link(txt("選手プロフィール", "My player profile"), "account", "link") +
+    link(txt("友だち・申請", "Friends & requests"), "friends", "link") +
+    link(txt("いつものグループ", "My groups"), "groups", "link") +
+    "</div>";
   const league = season();
   const history =
     league.id !== demoId
@@ -253,9 +229,23 @@ function organizeReview(s) {
   const viewer = document.createElement("div");
   viewer.className = "stack";
   viewer.append(screen);
+  const entry =
+    readPractice().logs.find(
+      (x) => x.id === (s.record.practiceId || s.record.sessionId),
+    ) || s.record.practiceDetails;
+  if (entry)
+    viewer.insertAdjacentHTML(
+      "beforeend",
+      meta(
+        [entry.date, entry.hour, entry.venue, entry.partner]
+          .filter(Boolean)
+          .map(esc)
+          .join(" · "),
+      ),
+    );
   viewer.insertAdjacentHTML(
     "beforeend",
-    link(txt("マイゲームを見る", "Open My game"), "profile", "link"),
+    link(txt("上達の記録に戻る", "Back to My progress"), "profile", "link"),
   );
   const panel = document.createElement("div");
   panel.className = "stack";
@@ -272,4 +262,106 @@ function organizeReview(s) {
             ? "review"
             : "rallies"),
   );
+}
+
+function pinButton({ r, t }) {
+  return progressButton(
+    "pin",
+    txt("お気に入りに設定", "Pin as best clip"),
+    JSON.stringify({ record: r.id, at: t.at, kind: t.kind }),
+    "link",
+  );
+}
+function progressClip(records, pin) {
+  const moments = records.flatMap((r) =>
+    ownMatchTags(r)
+      .slice()
+      .reverse()
+      .filter((t) => Number.isFinite(t.at) && t.at >= 0)
+      .map((t) => ({ r, t })),
+  );
+  const selected = moments.find(
+    ({ r, t }) =>
+      r.id === pin?.record &&
+      t.at === pin.at &&
+      (!pin.kind || pin.kind === t.kind),
+  );
+  return {
+    moments,
+    best:
+      selected || moments.find(({ t }) => t.kind === "winner") || moments[0],
+    selected,
+  };
+}
+function replayPath({ r, t }) {
+  return "recording/" + r.id + "?panel=stats&t=" + t.at;
+}
+function progressPractice(tags, cue) {
+  const suggestion = reviewSummary(tags).top;
+  const drill =
+    cue ||
+    suggestion?.cue ||
+    txt(
+      "クロスのラリーを10球続けてみよう",
+      "Try to keep a crosscourt rally going for 10 shots",
+    );
+  const fromTags = !cue && suggestion;
+  return `<section class="card pad stack practiceGoal">
+    <h2>${txt("次の練習テーマ", "Next time on court")}</h2>
+    <div class="${cue ? "focusNote" : "progressDrill"}">
+      ${
+        fromTags
+          ? meta(
+              txt("自分で確認した記録", "From your confirmed tags") +
+                " · " +
+                esc(
+                  tagLabel({
+                    kind: suggestion.key.split("/")[0],
+                    stroke: suggestion.key.split("/")[1],
+                  }),
+                ) +
+                " × " +
+                suggestion.count,
+            )
+          : ""
+      }
+      <strong>${esc(drill)}</strong>
+      <div class="actions">
+      ${fromTags ? progressButton("aggregate", txt("この場面を見る", "Watch these clips"), suggestion.key, "link") : ""}
+      ${!cue ? progressButton("choose-drill", txt("目標にする", "Use this drill"), drill, "link") : ""}
+      ${link(txt("練習相手を探す", "Find a hitting partner"), "players", "link")}
+      </div>
+    </div>
+    <form class="stack" id="practice-cue"><label class="field">${txt("練習したいことを1つ", "One thing to practise")}
+    <input name="cue" maxlength="120" value="${esc(cue)}" placeholder="${txt("例：セカンドサーブのトスを安定させる", "e.g. Keep my toss steady on second serves")}"></label>
+    <div class="actions"><button class="btn small">${txt("保存", "Save focus")}</button>
+    ${btn(txt("練習動画を追加", "Review a practice clip"), "practice", "small")}</div>
+    <span role="status"></span></form>
+    </section>`;
+}
+function progressReview(latest, best, selected) {
+  const label = selected
+    ? txt("お気に入りの場面", "Your best clip")
+    : best?.t.kind === "winner"
+      ? txt("直近のウィナー", "Latest winner")
+      : txt("最近確認した場面", "Latest confirmed clip");
+  return `<section class="gameOverview card pad stack">
+    <h2>${best ? label : latest ? txt("動画を振り返る", "Continue your review") : txt("動画で振り返る", "Review a video")}</h2>
+    ${
+      best
+        ? `<div class="progressReplay">${link("▶ " + time(best.t.at) + " · " + esc(tagLabel(best.t)), replayPath(best), "btn primary")}
+      <span>${esc(best.r.name)}</span></div>
+      <div class="actions">${link(txt("クリップを作成", "Make a clip"), "recording/" + best.r.id + "?panel=highlight", "link")}
+      ${selected ? progressButton("unpin", txt("お気に入りを解除", "Unpin clip"), "", "link") : pinButton(best)}</div>`
+        : ""
+    }
+    ${
+      latest
+        ? `<div class="progressContinue">${best?.r === latest ? "" : meta(txt("最近追加した試合", "Most recently added match") + " · " + esc(latest.name))}
+      ${link(txt("レビューを続ける", "Continue review"), "recording/" + latest.id, best ? "link" : "btn primary")}</div>`
+        : `${meta(txt("見どころを提案します。自分で確認したショットだけが記録に残ります。", "Find highlights, then confirm the shots you want to count."))}
+      ${btn(txt("試合動画を選ぶ", "Choose a match video"), "upload", "small")}`
+    }
+    ${link(txt("動画一覧", "All recordings"), "video", "link")}
+    </section>`;
 }

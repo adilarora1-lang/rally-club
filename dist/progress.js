@@ -63,7 +63,7 @@ function resultChoices() {
   ];
 }
 function progressPanel() {
-  const { logs, cue } = readPractice(),
+  const { logs } = readPractice(),
     month = tokyoToday().slice(0, 7);
   const { sessions, minutes, played, wins } = journalMonth(logs, month);
   const stats = [
@@ -79,74 +79,304 @@ function progressPanel() {
       tennisLevel(currentPlayer.level),
       txt("自己申告レベル", "Self-rated level"),
     ]);
+  const row = (x) => `<div class="progressEntry stack">
+    <strong>${[x.date, x.hour, x.venue, x.partner].filter(Boolean).map(esc).join(" · ")}</strong>
+    ${meta([x.minutes + txt("分", " min"), x.format && sessionFormat(x.format), new Map(resultChoices()).get(x.result), x.score].filter(Boolean).map(esc).join(" · "))}
+    ${x.note ? "<p>" + esc(x.note) + "</p>" : ""}
+    <div class="actions">${progressButton("edit-log", txt("編集", "Edit"), x.id)}
+    ${logVideoAction(x.id)}${rematchControl(x.repeat, x.id)}</div></div>`;
+  const sorted = logs
+    .slice()
+    .sort((a, b) =>
+      (b.date + (b.hour || "")).localeCompare(a.date + (a.hour || "")),
+    );
+  const latest = sorted[0];
   return `<section class="card pad stack personalMonth">
-    <div class="spread wrap"><h2>${txt("今月のテニス", "This month on court")}</h2>
-    ${progressButton("log", txt("＋ 記録する", "+ Log a session"))}</div>
-    <div class="statStrip">${stats.map(([value, label]) => "<div><strong>" + value + "</strong><span>" + label + "</span></div>").join("")}</div>
-    ${meta(txt("このブラウザに記録したプレーのみ。勝率は勝敗を入力した試合が対象です。", "Only sessions you log in this browser count. Win rate uses wins and losses only."))}
-    ${cue ? '<div class="focusNote"><strong>' + txt("練習テーマ", "Practice focus") + "</strong><p>" + esc(cue) + "</p></div>" : ""}
-    <div class="actions">${progressButton("focus", txt("テーマを設定", "Set practice focus"), "", "link")}${link(txt("練習相手を探す", "Find a practice partner"), "players", "link")}${link(txt("いつものグループ", "My groups"), "groups", "link")}</div>
+    <div class="spread wrap"><h2>${logs.length ? txt("今月のテニス", "This month on court") : txt("プレーを記録", "Keep a tennis log")}</h2>
+      ${logs.length ? progressButton("log", txt("＋ 記録する", "+ Log a session")) : ""}</div>
     ${
       logs.length
-        ? "<details><summary>" +
-          txt("プレーの履歴", "Session history") +
-          " (" +
-          logs.length +
-          ")</summary>" +
-          logs
-            .slice()
-            .sort((a, b) => b.date.localeCompare(a.date))
-            .map(
-              (x) =>
-                '<div class="listrow"><div>' +
-                esc(x.date) +
-                " · " +
-                x.minutes +
-                txt("分", " min") +
-                " · " +
-                esc(new Map(resultChoices()).get(x.result)) +
-                " " +
-                esc(x.score) +
-                meta(esc(x.note)) +
-                "</div>" +
-                progressButton("edit-log", txt("編集", "Edit"), x.id) +
-                "</div>",
-            )
-            .join("") +
-          "</details>"
-        : ""
+        ? `<div class="statStrip">${stats.map(([value, label]) => "<div><strong>" + value + "</strong><span>" + label + "</span></div>").join("")}</div>
+      ${meta(txt("このブラウザに記録したプレーのみ。勝率は勝敗を入力した試合が対象です。", "Only sessions logged here count. Win rate uses wins and losses only."))}
+      <h3>${txt("最新の記録", "Latest entry")}</h3>${row(latest)}
+      <details><summary>${txt("プレーの履歴", "Session history")} (${logs.length})</summary>${sorted.map(row).join("")}</details>`
+        : `<p>${txt("プレー時間やスコア、次に試したいことを残せます。動画はなくても大丈夫です。", "Keep your hours, score and a note for next time. You can start without a video.")}</p>
+      <div class="actions">${progressButton("log", txt("プレーを記録する", "Log a session"), "", "btn primary")}</div>`
     }
-    </section><div id="my-live-games"></div>`;
+    </section>`;
 }
-function logSession(id, fromBooking) {
-  const source = fromBooking?.closest("[data-log-date]");
-  const entry = readPractice().logs.find((x) => x.id === id);
-  const date = entry?.date || source?.dataset.logDate || tokyoToday();
-  const minutes = entry?.minutes || source?.dataset.logMinutes || 60;
-  block(
-    txt("プレーを記録", "Log a session"),
-    `<form class="stack" id="log-session" data-id="${esc(id || crypto.randomUUID())}">
-    <label class="field">${txt("日付", "Date")}<input name="date" type="date" max="${tokyoToday()}" required value="${esc(date)}"></label>
-    <label class="field">${txt("プレー時間（分）", "Minutes played")}<input name="minutes" type="number" min="1" max="1440" required value="${esc(minutes)}"></label>
-    <label class="field">${txt("結果", "Result")}<select name="result">${options(resultChoices(), entry?.result || "practice")}</select></label>
-    <label class="field">${txt("スコア（任意）", "Score (optional)")}<input name="score" maxlength="50" placeholder="6–4, 6–3" value="${esc(entry?.score)}"></label>
-    <label class="field">${txt("次回に向けてのメモ", "Note for next time")}<input name="note" maxlength="180" value="${esc(entry?.note)}"></label>
-    ${meta(txt("このブラウザだけに保存します。リーグ順位には影響しません。", "Private to this browser. League standings are unaffected."))}
-    <div class="actions"><button class="btn primary">${txt("保存", "Save session")}</button>${entry ? progressButton("delete-log", txt("削除", "Delete"), entry.id) : ""}</div></form>`,
+// Keep the schedule's existing refresh and offer handlers. Only the progress
+// page groups the secondary bookings and adds people to the next court.
+function watchProgressSchedule() {
+  const root = document.querySelector(".playerDashboard #my-live-games");
+  if (!root) return;
+  const decorate = () => {
+    const list = root.querySelector(".bookingList");
+    if (!list || list.dataset.decorated) return;
+    list.dataset.decorated = "true";
+    const last = list.querySelector(":scope > .card:has(.afterPlaying)");
+    if (last)
+      list.insertBefore(
+        last,
+        list.querySelector(
+          ":scope > .scheduleGroup:not(:has(.offer)),:scope > .scheduleEmpty,:scope > details",
+        ),
+      );
+    const more = [...list.querySelectorAll(":scope > .scheduleGroup")].filter(
+      (group) =>
+        group.querySelector(".waiting") ||
+        (list.querySelector(".next") && group.querySelector(".upcoming")),
+    );
+    if (more.length) {
+      const fold = document.createElement("details");
+      fold.innerHTML =
+        "<summary>" +
+        txt("その他の予定とキャンセル待ち", "More bookings and waitlists") +
+        "</summary>";
+      list.insertBefore(fold, list.querySelector(":scope > details"));
+      fold.append(...more);
+    }
+    const card =
+      list.querySelector(".scheduleCard.next[data-event]") ||
+      list.querySelector(".scheduleCard.upcoming[data-event]");
+    if (!card) return;
+    const session = !!card.querySelector('a[href^="#session/"]');
+    const scope = recordings?.scope;
+    liveFetch((session ? "sessions/" : "games/") + card.dataset.event)
+      .then((data) => {
+        if (!card.isConnected || scope !== recordings?.scope || data.cancelled)
+          return;
+        const text = bookingPeople(data, session, Number(card.dataset.slot));
+        if (text)
+          card
+            .querySelector("h3")
+            ?.insertAdjacentHTML("afterend", meta(esc(text)));
+      })
+      .catch(() => {}); // Booking details remain usable offline.
+  };
+  new MutationObserver(decorate).observe(root, { childList: true });
+  decorate();
+}
+function bookingPeople(data, session, index) {
+  if (session && data.host) {
+    const names = data.slots
+      ?.find((s) => s.id === index)
+      ?.roster?.filter((p) => p.status === "confirmed")
+      .map((p) => p.name);
+    if (names?.length)
+      return txt("参加確定", "Confirmed") + " · " + names.join(" · ");
+  }
+  if (!session && data.isHost)
+    return data.roster?.length
+      ? txt("参加者", "Players") + " · " + data.roster.join(" · ")
+      : "";
+  return data.hostName ? txt("主催", "Host") + " · " + data.hostName : "";
+}
+function bookingDefaults(g, slots, now = Date.now()) {
+  const played = slots.filter(
+    (s) => s.mine === "confirmed" || (!g.session && g.role === "host"),
+  );
+  if (g.cancelled || !played.length || played.some((s) => s.end > now))
+    return null;
+  const first = played[0];
+  return {
+    date: g.date,
+    minutes: Math.min(
+      1440,
+      played.reduce((n, s) => n + (s.end - s.start) / 60000, 0),
+    ),
+    venue: g.venue || g.station,
+    hour: first.hour || g.hour,
+    format: played.every((s) => s.format === first.format)
+      ? first.format || g.format
+      : "",
+    // A session organiser may not be playing. A public spare never carries
+    // an invitation, even if the player subsequently links their account.
+    partner:
+      !g.session && !g.spare && g.role === "player" && g.format === "singles"
+        ? g.hostName
+        : "",
+    attachment:
+      g.session && !g.spare && played.some((s) => !s.guestEntry) ? g.id : "",
+    repeat:
+      g.role === "host" && !g.spare
+        ? (g.session ? "session/" : "live/") + g.id
+        : "",
+  };
+}
+function rematchControl(repeat, id) {
+  return repeat
+    ? progressButton("repeat", txt("もう一度募集", "Play again"), repeat)
+    : progressButton(
+        "rematch",
+        txt("また一緒にプレーする", "Organise a rematch"),
+        id,
+      );
+}
+function recordingForLog(id) {
+  return (state.uploads || []).findLast(
+    (r) =>
+      (!r.kind || r.kind === "match") && (r.practiceId || r.sessionId) === id,
   );
 }
+function logVideoAction(id) {
+  const record = recordingForLog(id);
+  return record
+    ? link(
+        txt("動画を振り返る", "Continue review"),
+        "recording/" + record.id,
+        "btn small",
+      )
+    : progressButton("footage", txt("動画で振り返る", "Review a video"), id);
+}
 function afterPlaying(g, slots) {
-  const played = slots.filter((s) => s.mine === "confirmed" || !g.session);
-  if (g.cancelled || !played.length) return "";
-  const minutes = played.reduce((n, s) => n + (s.end - s.start) / 60000, 0);
-  return `<div class="stack afterPlaying" data-log-date="${esc(g.date)}" data-log-minutes="${Math.min(minutes, 1440)}">
-    <strong>${txt("プレーを振り返ろう", "How did it go?")}</strong><div class="actions">
-    ${progressButton("log", txt("結果を記録", "Log result"), g.id)}
-    ${progressButton("footage", txt("動画を追加", "Add footage"), g.session && !g.spare && !played.every((s) => s.guestEntry) ? g.id : "")}
-    ${g.role === "host" ? progressButton("repeat", txt("もう一度募集", "Play again"), (g.session ? "session/" : "live/") + g.id) : btn(txt("次のゲームを企画", "Organise a rematch"), "postoptions", "small")}
+  const defaults = bookingDefaults(g, slots);
+  if (!defaults) return "";
+  const entry = readPractice().logs.find((row) => row.id === g.id);
+  return `<div class="afterPlaying" data-log-defaults="${esc(JSON.stringify(defaults))}">
+    <p class="meta">${esc(defaults.hour)} · ${defaults.minutes}${txt("分", " min")}${defaults.partner ? " · " + esc(defaults.partner) : ""}</p>
+    <div class="actions">
+    ${progressButton("log", entry ? txt("記録を編集", "Edit log") : txt("今回のプレーを記録", "Log this session"), g.id, entry ? "btn small" : "btn primary")}
+    ${logVideoAction(g.id)}
+    ${rematchControl(defaults.repeat, g.id)}
     ${link(txt("友だちを追加", "Add a friend"), "players", "link")}
     </div></div>`;
 }
+function logContext(id, button) {
+  const box = button?.closest("[data-log-defaults]");
+  return {
+    ...(box ? JSON.parse(box.dataset.logDefaults) : {}),
+    ...readPractice().logs.find((x) => x.id === id),
+  };
+}
+function logSession(id, button) {
+  const entry = logContext(id, button);
+  const attachment = entry.attachment || "";
+  const date = entry.date || tokyoToday();
+  const minutes = entry.minutes || 60;
+  const record = id && recordingForLog(id);
+  block(
+    txt("プレーを記録", "Log a session"),
+    `<form class="stack" id="log-session" data-id="${esc(id || crypto.randomUUID())}">
+    ${meta(txt("このブラウザにだけ保存します。リーグ順位や他の人の記録には影響しません。", "Saved only in this browser. League standings and other players’ records stay unchanged."))}
+    <div class="grid2">
+      <label class="field">${txt("日付", "Date")}<input name="date" type="date" max="${tokyoToday()}" required value="${esc(date)}"></label>
+      <label class="field">${txt("開始時刻（日本時間）", "Start time (Tokyo)")}<input name="hour" type="time" value="${esc(entry.hour)}"></label>
+      <label class="field">${txt("プレー時間（分）", "Minutes played")}<input name="minutes" type="number" min="1" max="1440" required value="${esc(minutes)}"></label>
+      <label class="field">${txt("種目", "Format")}<select name="format">${options([["", txt("未設定", "Unspecified")], ...["singles", "doubles", "practice"].map((f) => [f, sessionFormat(f)])], entry.format || "")}</select></label>
+      <label class="field">${txt("場所（任意）", "Venue (optional)")}<input name="venue" maxlength="80" value="${esc(entry.venue)}"></label>
+      <label class="field">${txt("一緒にプレーした人（任意）", "Played with (optional)")}<input name="partner" maxlength="120" value="${esc(entry.partner)}"></label>
+      <label class="field">${txt("結果", "Result")}<select name="result">${options(resultChoices(), entry.result || "practice")}</select></label>
+      <label class="field">${txt("スコア（任意）", "Score (optional)")}<input name="score" maxlength="50" placeholder="6–4, 6–3" value="${esc(entry.score)}"></label>
+    </div>
+    <label class="field">${txt("次回に向けてのメモ", "Note for next time")}<input name="note" maxlength="180" value="${esc(entry.note)}"></label>
+    <div class="actions"><button class="btn primary">${txt("保存", "Save session")}</button>
+      <button class="btn" value="video">${record ? txt("保存して動画を開く", "Save and open review") : txt("保存して動画を追加", "Save and add video")}</button>
+      ${entry.id ? progressButton("delete-log", txt("削除", "Delete"), entry.id) : ""}
+    </div></form>`,
+  );
+  const form = $("#log-session");
+  form.progressContext = {
+    attachment,
+    repeat: entry.repeat || "",
+    scope: recordings?.scope,
+  };
+  const partner = form.elements.partner;
+  partner.addEventListener("input", () => {
+    partner.dataset.edited = "yes";
+  });
+  loadSinglesPartner(entry, id, form, (name) => {
+    if (!partner.dataset.edited && form.elements.format.value === "singles")
+      partner.value = name;
+  });
+}
+function loadSinglesPartner(entry, id, form, apply) {
+  if (!entry.repeat || entry.format !== "singles" || entry.id) return;
+  const scope = recordings?.scope;
+  const session = entry.repeat.startsWith("session/");
+  liveFetch((session ? "sessions/" : "games/") + id)
+    .then((g) => {
+      if (!form.isConnected || scope !== recordings?.scope || g.cancelled)
+        return;
+      if (!session && g.isHost && g.roster?.length === 1) apply(g.roster[0]);
+      if (!session || !g.host) return;
+      const slot = g.slots.find(
+        (s) => s.hour === entry.hour && s.mine === "confirmed" && !s.guestEntry,
+      );
+      const players = slot?.roster?.filter((p) => p.status === "confirmed");
+      if (players?.length !== 2 || !players.some((p) => p.name === g.hostName))
+        return;
+      const other = players.find((p) => p.name !== g.hostName);
+      if (other) apply(other.name);
+    })
+    .catch(() => {}); // A manual entry remains possible.
+}
+
+function reviewLoggedVideo(id, entry) {
+  const record = recordingForLog(id);
+  if (record) return closeAndGo("recording/" + record.id);
+  studioUpload(false, entry.attachment || "");
+  const form = $("#uploadform");
+  const format = form.elements.matchFormat;
+  if (format && ["singles", "doubles"].includes(entry.format)) {
+    format.value = entry.format;
+    format.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const context = () =>
+    [entry.date, entry.hour, entry.venue, entry.partner]
+      .filter(Boolean)
+      .join(" · ");
+  form.insertAdjacentHTML(
+    "afterbegin",
+    meta(esc(context())) +
+      meta(
+        txt(
+          "このブラウザでプレーの記録に紐づけます。共有は任意です。",
+          "Linked to this session in this browser. Sharing is optional.",
+        ),
+      ),
+  );
+  loadSinglesPartner(entry, id, form, (name) => {
+    entry.partner = name;
+    form.firstElementChild.textContent = context();
+  });
+  // Reuse the studio importer once. Only a successful new local import can
+  // acquire this journal link. Never put a log or spare ID in the share field.
+  const library = recordings;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!library || library !== recordings)
+      return toast(
+        txt("再読み込みしてください。", "Reload the page to continue."),
+      );
+    if (form.dataset.importing) return;
+    form.dataset.importing = "1";
+    const before = state.uploads.length;
+    try {
+      await importRecording(form, new FormData(form));
+      const added = state.uploads[before];
+      if (
+        recordings === library &&
+        added &&
+        route() === "recording/" + added.id
+      ) {
+        added.practiceId = id;
+        if (!entry.id)
+          added.practiceDetails = {
+            date: entry.date,
+            hour: entry.hour,
+            venue: entry.venue,
+            partner: entry.partner,
+          };
+        persist();
+      }
+    } finally {
+      delete form.dataset.importing;
+    }
+  });
+}
+
 function inviteGroupButton(kind, id) {
   return progressButton(
     "invite-group",
@@ -334,17 +564,29 @@ document.addEventListener("submit", (event) => {
       name: data.get("group"),
       members: data.getAll("friend"),
     });
+  const { scope, attachment, repeat } = f.progressContext;
+  if (!scope || scope !== recordings?.scope)
+    return toast(
+      txt(
+        "保存できません。ページを再読み込みしてください。",
+        "Couldn’t save. Reload this page and try again.",
+      ),
+    );
   const x = {
     ...Object.fromEntries(data),
     id: f.dataset.id,
     minutes: Number(data.get("minutes")),
+    attachment,
+    repeat,
   };
   if (
-    savePractice({
+    !savePractice({
       logs: [x, ...readPractice().logs.filter((row) => row.id !== x.id)],
     })
   )
-    closeAndGo("profile");
+    return;
+  if (event.submitter?.value === "video") return reviewLoggedVideo(x.id, x);
+  closeAndGo("profile");
 });
 document.addEventListener("click", async (event) => {
   const b = event.target.closest("[data-progress]");
@@ -367,16 +609,46 @@ document.addEventListener("click", async (event) => {
         closeAndGo("profile");
       return;
     case "footage":
-      return studioUpload(false, id);
+      return reviewLoggedVideo(id, logContext(id, b));
+    case "choose-drill":
+      if (savePractice({ cue: id })) {
+        refresh();
+        toast(txt("次の練習テーマを保存しました", "Saved for your next game"));
+      }
+      return;
+    case "pin":
+    case "unpin":
+      if (savePractice({ pin: id ? JSON.parse(id) : null })) refresh();
+      return;
+    case "rematch": {
+      // Start a new link-only draft. Keep the other player's details,
+      // the previous booking and private notes out of the invitation.
+      const { date, hour, minutes, format } = logContext(id, b);
+      const entry = { date, hour, minutes, format };
+      if (typeof startRematchDraft === "function")
+        return startRematchDraft(entry);
+      postGame();
+      const fields = $("#gameform").elements;
+      if (entry.date) fields.date.value = nextRepeatDate(entry.date);
+      if (entry.hour) fields.hour.value = entry.hour;
+      if (entry.minutes >= 15 && entry.minutes <= 720)
+        fields.duration.value = entry.minutes;
+      if (["singles", "doubles"].includes(entry.format))
+        fields.format.value = entry.format;
+      syncPostFields();
+      return;
+    }
     case "repeat":
       try {
         if (id.startsWith("live/")) {
           const game = await liveFetch("games/" + id.split("/")[1]);
-          if (b.isConnected && game.isHost) postGame(game);
+          if (!game.isHost) throw Error();
+          if (b.isConnected) postGame(game);
           return;
         }
         const s = await liveFetch("sessions/" + id.split("/")[1]);
-        if (b.isConnected && s.host) repeatSession(s);
+        if (!s.host) throw Error();
+        if (b.isConnected) repeatSession(s);
       } catch {
         toast(txt("再募集できません。", "Couldn’t repeat this game."));
       }

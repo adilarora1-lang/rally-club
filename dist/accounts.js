@@ -64,7 +64,8 @@ function accountScreen(data) {
           "Sign in to create your tennis profile and choose who can see it.",
         ),
       ) +
-      '<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=%2F%23account">' +
+      '<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=' +
+      encodeURIComponent("/#account"+(qs().get("availability")==="1"?"?availability=1":"")) + '">' +
       txt("ChatGPTでログイン", "Continue with ChatGPT") +
       "</a></div>"
     );
@@ -93,7 +94,7 @@ function accountScreen(data) {
       levelOptions(),
       tennisLevel(p?.level),
     ) +
-    '</select></label></div><a class="link" href="https://www.tennisbear.net/level" target="_blank" rel="noopener noreferrer">' +
+    '</select></label></div>' + levelGuide() + '<a class="link" href="https://www.tennisbear.net/level" target="_blank" rel="noopener noreferrer">' +
     txt("テニスベアのレベル一覧", "TennisBear level guide") + '</a><label><input type="checkbox" name="listed" ' +
     (p?.listed ? "checked" : "") +
     ">" +
@@ -126,6 +127,10 @@ async function mountAccounts() {
     if (page === "account") {
       const data = await liveFetch("profiles/me");
       setCurrentPlayer(data);
+      if (data.profile?.listed && qs().get("availability")==="1") {
+        location.replace("#play?availability=1");
+        return;
+      }
       html = accountScreen(data);
     } else if (page === "players") {
       const query = (qs().get("q") || "").slice(0, 40);
@@ -173,6 +178,10 @@ document.addEventListener("submit", async (e) => {
     });
     setCurrentPlayer(data);
     if (form.isConnected) {
+      if (qs().get("availability")==="1" && data.profile.listed) {
+        location.replace("#play?availability=1");
+        return;
+      }
       const target = qs().get("player") || "";
       if (liveGamePattern.test(target)) {
         toast(txt("保存しました", "Profile saved"));
@@ -294,31 +303,36 @@ function hitWindow(today, slot={day:"date", from:"09:00", until:"11:00"}) {
 }
 function hitEditor(data) {
   const {plan:p, today, level} = data;
+  const filters = !p && route()==="play" ? currentFinderFilters() : {};
+  const date = filters.date>today && filters.date<=localDate(today,27) ? filters.date : "date";
+  const from = {evening:"18:00",afternoon:"13:00",pm:"13:00"}[filters.when] || "09:00";
+  const until = from==="18:00"?"20:00":from==="13:00"?"15:00":"11:00";
   const audiences = [["",txt("選択してください","Choose who can find you")],
     ["friends",txt("友だちのみ","Mutual friends only")],
     ["all",txt("条件の合う選手","All compatible players")],
     ["off",txt("誰にも見せない","Nobody · game alerts only")]];
-  return `<details class="hit-editor"><summary>${p ? txt("空き時間と公開範囲を編集","Edit availability and privacy") : txt("空き時間を登録","Set availability")}</summary>
+  return `<details class="hit-editor"><summary>${p ? txt("空き時間と公開範囲を編集","Edit availability and privacy") : txt("テニスできる日時を登録","I’m free to play")}</summary>
     <form class="stack" data-hit-form="save">
       <div class="grid2">
         <label class="field">${txt("エリアまたは駅名（1か所）","One area or station")}
-          <input name="area" maxlength="40" required autocomplete="off" value="${esc(p?.area)}" placeholder="${txt("例　用賀","e.g. Yoga")}">
+          <input name="area" list="hit-areas" maxlength="40" required autocomplete="off" value="${esc(p?.area || filters.area)}" placeholder="${txt("例　用賀","e.g. Yoga")}">
+          <datalist id="hit-areas">${areaOptions()}</datalist>
         </label>
         <label class="field">${txt("希望の形式","Play preference")}
-          <select name="preference">${options(["any","singles","doubles"].map(v=>[v,hitPreference(v)]),p?.preference)}</select>
+          <select name="preference">${options(["any","singles","doubles"].map(v=>[v,hitPreference(v)]),p?.preference || filters.format)}</select>
         </label>
         <label class="field">${lvl(level)} · ${txt("レベル差","Level range")}
-          <select name="tolerance">${options([["0",txt("同じレベル","Same level")],["1","±1"],["2","±2"]],String(p?.tolerance??1))}</select>
+          <select name="tolerance">${options([["0",txt("同じレベル","Same level")],["1","±1"],["2","±2"]],String(p?.tolerance??filters.flex??1))}</select>
         </label>
         <label class="field">${txt("誘いを受ける相手","Who can find and invite me")}
           <select name="audience" required>${options(audiences,p?.audience||"")}</select>
         </label>
       </div>
-      ${meta(txt("住所や連絡先は入力しないでください。相手と同じ表記の駅名・エリアで検索します。",
-        "Use the same area spelling as other players. Leave out addresses and contact details."))}
+      ${meta(txt("候補の地名は日本語でも英語でも一致します。住所や連絡先は入力しないでください。",
+        "Suggested areas match in Japanese and English. Leave out addresses and contact details."))}
       <h3>${txt("空き時間（日本時間）","Availability in Tokyo time")}</h3>
       ${meta(txt("30分以上、同日内。指定日は今日から4週間以内で、最大7件です。","At least 30 minutes on the same day. Add up to seven weekly or one-off windows in the next four weeks."))}
-      <div class="hit-windows stack">${(p?.windows||[undefined]).map(w=>hitWindow(today,w)).join("")}</div>
+      <div class="hit-windows stack">${(p?.windows||[{day:date,from,until}]).map(w=>hitWindow(today,w)).join("")}</div>
       ${hitButton("add",txt("時間を追加","Add another time"))}
       <label class="hit-check"><input type="checkbox" name="alerts" ${p?.alerts?"checked":""}> ${txt("条件に合う公開ゲームをアプリ内でお知らせ","Show matching public game alerts in the app")}</label>
       ${meta(txt("条件の合う相手には、表示名・レベル・共通のエリア・重なる時間・形式が表示されます。毎週の設定は停止するまで続きます。",
@@ -355,11 +369,12 @@ function hitAlerts(games, expanded=games.length===1) {
     ${games.length?games.map(publicGameRow).join(""):meta(txt("現在、条件の合うゲームはありません。","No matching games right now."))}</details>`;
 }
 function hitPanel(data, filters) {
-  const title = `<h2>${txt("一緒に打てる人を探す","Find a hitting partner")}</h2>`;
-  const intro = meta(txt("コートが決まる前でも、空き時間とレベルが合う相手を探せます。",
-    "Find players near you who can hit at the same time and level. No court needed."));
-  if (!data.eligible) return title + intro + meta(txt("公開プロフィールと空き時間の登録が必要です。","Requires a public profile and separate opt-in.")) +
-    (route()==="account" ? "" : link(data.signedIn ? txt("プロフィールを設定","Set up profile") : txt("ログイン","Sign in"), "account","btn small"));
+  const title = `<h2>${txt("練習相手を探す","Find a hitting partner")}</h2>`;
+  const intro = meta(txt("コートは未定でも大丈夫です。登録した時間は、条件の合う相手に重なる時間だけ表示されます。友だち限定や非公開も選べます。",
+    "No court needed. Players who match see only the time you share. You can limit this to friends or keep your times private."));
+  if (!data.eligible) return title + intro + meta(txt("登録にはログインと公開プロフィールが必要です。表示名・レベル・テニス歴は誰でも見られます。",
+    "Sign in and make your profile public to register. Anyone can see your display name, level and years played.")) +
+    (route()==="account" ? "" : link(txt("テニスできる日時を登録","I’m free to play"), "account?availability=1","btn primary"));
   const {plan:p, inbox, people, games, muted, today} = data;
   const muteList = muted.length ? `<details><summary>${txt("ミュート中","Muted players")} (${muted.length})</summary>
     ${muted.map(m=>`<div class="spread wrap hit-person">${esc(m.name)}${hitButton("unmute",txt("解除","Unmute"),m.id)}</div>`).join("")}</details>`:"";
@@ -391,7 +406,7 @@ function hitPanel(data, filters) {
       ${hitButton("refresh",txt("リセット","Reset filters"))}
     </form></details>
     <div>${people.length?people.map(i=>hitPerson(i,false,inbox.some(v=>v.player===i.id && v.status!=="declined"))).join("") :
-      meta(txt("一致する選手がいません。日時やエリアの表記をご確認ください。","No shared times found. Check the date and area spelling or try another window."))}</div>`;
+      meta(txt("一致する選手がいません。別の日時やエリアをお試しください。","No shared times found. Try a different time or area."))}</div>`;
   return html + muteList;
 }
 
@@ -463,6 +478,20 @@ async function mountPlayerDiscovery(rootElement) {
       if (panel.isConnected && body.querySelector(".hit-alerts")) timer = setTimeout(checkGames,60000);
     }
   }
+  // Populate a fresh form synchronously before its first expansion. A delayed
+  // toggle can overwrite the first input, especially with autofill.
+  body.addEventListener("input",e=>{
+    const editor=e.target.closest(".hit-editor");
+    if (editor) editor.dataset.started="1";
+  });
+  body.addEventListener("click", e=>{
+    const editor=e.target.closest(".hit-editor > summary")?.parentElement;
+    if (!editor || editor.open || editor.dataset.started || data?.plan || route()!=="play") return;
+    editor.dataset.started="1";
+    const fresh=document.createElement("template");
+    fresh.innerHTML=hitEditor(data);
+    editor.querySelector("form").replaceWith(fresh.content.querySelector("form"));
+  });
   body.addEventListener("change", e => {
     if (e.target.name!=="repeat") return;
     const input = e.target.closest(".hit-window").querySelector('[name="date"]');

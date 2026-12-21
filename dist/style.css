@@ -878,8 +878,6 @@ button svg {
 .exampleReplay video {display:block;width:100%;aspect-ratio:16/9;background:var(--green)}
 .exampleReplay .actions {flex-wrap:wrap;gap:8px}
 .exampleReplay .btn {padding-inline:10px;font-variant-numeric:tabular-nums}
-.organiseChoices {display:grid;gap:20px}
-.organiseChoices .btn {width:100%;margin-bottom:6px}
 .playHeading {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .playHeading h1 {margin:0}
 .findFallback {background:var(--soft);padding:22px;border-radius:12px}
@@ -940,6 +938,18 @@ button svg {
 .momentComment p {margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 #review-room h1,.studioIntro h2,.listrow a {overflow-wrap:anywhere}
 #review-room video {background:#132e25}
+/* Keep a phone's generated filename from pushing point controls behind the navigation. */
+@media (max-width:760px) {
+  #review-room:has(#my-rallies) {padding-top:8px}
+  #review-room:has(#my-rallies) > .link {float:right;margin-left:10px;padding:10px 0}
+  #review-room:has(#my-rallies) > .pageTop {display:flow-root;padding:2px 0 10px}
+  #review-room:has(#my-rallies) > .pageTop h1 {
+    font-size:1.09rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 4px
+  }
+  #review-room:has(#my-rallies) > .pageTop .meta {font-size:.8rem}
+  #my-rallies :is(select,button) {scroll-margin-block:36vh 82px}
+}
+
 @media(max-width:760px){.studioGrid {grid-template-columns:1fr}.statStrip>div {padding-right:12px}}
 .studioScreen {position:relative}
 #pose-trace {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
@@ -1022,6 +1032,56 @@ button svg {
 .bookingList {margin:0 0 20px}
 .bookingList summary {padding:12px 0;cursor:pointer}
 
+/* Keep the host form independent of finder, profile and review grids. */
+.hostPage {max-width:52rem;margin-inline:auto}
+#session-create .hostGrid .field {align-content:end}
+#session-create input[type=checkbox] {accent-color:var(--green)}
+#session-create[inert] {opacity:.75}
+#session-create .hostGrid .hostIssue {font-size:.84rem}
+@media(min-width:820px) {
+  #session-create .hostBasics .hostGrid {grid-template-columns:repeat(4,minmax(0,1fr))}
+  #session-create .sessionSlot .hostGrid:first-of-type {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+.hostPage .pageTop h1 {font-size:clamp(1.7rem,5vw,2.8rem);margin-bottom:8px}
+.hostPage > .actions {margin-top:18px;gap:20px;flex-wrap:wrap}
+.hostPage > .actions a {display:inline-flex;align-items:center;min-height:44px}
+#session-create .hostBasics,.hostPreview {padding:18px;border-radius:14px;background:var(--soft)}
+#session-create .hostGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#session-create .field,#session-location .field {min-width:0;align-content:end}
+#session-create .field input,#session-create select,#session-location .field input,#session-location select {
+  min-height:44px;width:100%;min-width:0;font:inherit;font-weight:400;font-size:1rem
+}
+#session-create .checkLine {min-height:44px;align-items:center;font-weight:600}
+#session-create .hostPrivacy.public {color:#743806;font-weight:650}
+#session-create .hostCount {display:block;background:var(--green);color:#fff;padding:12px;border-radius:8px;font-weight:650;margin-top:14px}
+#session-create .hostCount + button {margin-top:12px}
+#session-create .hostIssue,#session-create .hostError {color:#93291e;font-weight:600;grid-column:1/-1}
+#session-create .hostError:empty {display:none}
+#session-create [aria-invalid=true] {border-color:#93291e}
+#session-create .hostExtras summary {padding-block:14px;cursor:pointer;font-weight:650}
+#session-create .hostPreview {border:1px solid var(--line);overflow-wrap:anywhere}
+#session-create .hostSummary > div + div {border-top:1px solid var(--line);padding-top:12px}
+#session-create .hostPreview button {width:100%;min-height:50px}
+#session-create .hostPreview h2 {font-size:1.4rem}
+#court-session [hidden] {display:none}
+#court-session .sessionInfo,#court-session .sessionChoice {overflow-wrap:anywhere}
+#court-session .sessionShare,#court-session .repeatSession {display:flex;gap:10px;flex-wrap:wrap}
+#court-session .sessionShare {margin-top:18px}
+#court-session .selectedSlot {border-color:var(--green);box-shadow:0 0 0 2px var(--lime)}
+#court-session .sessionManage {border-top:1px solid var(--line);padding-top:18px}
+#court-session [data-session-action=cancel],#livegame [data-a=livecancel] {color:#922c25;margin-left:auto}
+@media(max-width:480px) {
+  #session-create .hostBasics,#session-create .sessionSlot,#session-create .hostPreview {padding:12px}
+  #session-create .hostGrid {gap:10px}
+  #session-create .hostGrid .field {font-size:.86rem}
+  #session-create .hostGrid input,#session-create .hostGrid select {padding-inline:6px}
+  #session-create .hostCount {font-size:.91rem}
+  #session-create .hostBasics > * + * {margin-top:8px}
+}
+@media(max-width:350px) {
+  #session-create .hostGrid {grid-template-columns:1fr}
+}
 .sessionSlot {min-width:0;border:1px solid var(--line);border-radius:12px;padding:16px}
 .sessionSlot legend {font-weight:700;padding:0 5px}
 .sessionSlot .grid2 {margin-bottom:10px}
@@ -1114,3 +1174,93 @@ button svg {
   .hit-panel .hit-clock input { padding-inline: 4px }
   .hit-panel .hit-window { padding: 10px }
 }
+
+.lineOpt { border-top: 1px solid #dce6df; padding-top: 0.8rem; }
+.lineOpt > button { justify-self: start; }
+.lineOpt .linePair:empty, .lineOpt button[hidden] { display: none; }
+.linePair details { margin: 0.8rem 0; }
+.linePair code { display: block; overflow-wrap: anywhere; user-select: all; }
+
+/* One public list on the home page and in the finder. */
+#finder-home-count { font-size:.85rem; border-radius:20px; background:var(--green); color:white; padding:4px 10px; white-space:nowrap }
+#finder-home-count:empty { display:none }
+#home-filter-summary { display:flex; gap:14px; align-items:center; flex-wrap:wrap; overflow-wrap:anywhere }
+#home-filter-summary:empty { display:none }
+#filters .filterGrid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+#filters .finder-tools { display:flex; gap:10px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap }
+#filters .finder-tools>.primary { min-width:9rem }
+.finder-levels { flex:auto; min-width:0 }
+.finder-levels summary { color:var(--green); font-weight:650; cursor:pointer; padding:10px 0 }
+.finder-levels ol { list-style:none; padding:0; margin:0; font-size:.93rem }
+.finder-levels li { padding-block:7px; border-top:1px solid var(--line) }
+.finder-levels li strong { display:inline-block; margin-right:8px }
+#public-games .finder-count { font-weight:700; color:var(--green); margin-block:12px }
+.finder-row { display:flex; gap:12px 24px; align-items:center; justify-content:space-between; padding:18px 0; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.finder-row .gameTitle { font-size:1.08rem; margin-bottom:5px }
+.finder-row .meta { margin-top:4px }
+.finder-row .finder-join { display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end; min-width:0 }
+.finder-join>strong { font-size:.94rem; color:var(--green) }
+.finder-join .btn { min-height:44px }
+.finder-row .spareForm { display:grid; width:100%; margin-top:0 }
+.finder-row .spareForm>* { margin-top:0 }
+.finder-row .spareForm [role=status]:empty { display:none }
+.finder-alternatives { margin-top:18px }
+.finder-alternatives>div { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; padding-block:12px; border-bottom:1px solid var(--line) }
+.finder-alternatives .meta { flex:1 1 220px; margin:0; overflow-wrap:anywhere }
+.finder-difference { font-size:.9rem; font-weight:700; color:var(--green) }
+#player-discovery .hit-editor:not([open])>summary { padding:12px 16px; background:var(--green); color:white; border-radius:8px }
+#player-discovery { scroll-margin-top:20px }
+#public-games .gameEmpty .actions { flex-wrap:wrap }
+#public-games .gameEmpty .link,.finder-directory .link { padding-block:10px }
+@media (max-width:720px) {
+  #filters .filterGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #filters .finder-tools>.primary { min-width:0 }
+  #filters .finder-tools .finder-levels[open] { flex-basis:100% }
+  .finder-row { display:block }
+  .finder-row .finder-join { justify-content:space-between; margin-top:10px }
+  .finder-row .spareForm input { font-size:16px }
+  #finder-home-count { font-size:.78rem; padding:4px 7px }
+  .heroActions .lime:has(#finder-home-count) { flex-wrap:wrap; gap:6px }
+}
+
+/* Local video review */
+.point-review .reviewModes {gap:5px}
+.point-review .reviewModes button {min-height:40px}
+#my-rallies .rally-results {margin-top:8px}
+#my-rallies .rally-progress .meta {margin:0}
+#my-rallies .rally-feedback:empty,#my-rallies .rally-more:empty {display:none}
+#my-rallies .point-replay {display:flex;align-items:center;gap:6px}
+#my-rallies .point-replay select {flex:1}
+#my-rallies .actions,#share-box .share-trim .actions {display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#my-rallies .actions .btn,#my-rallies .point-replay .btn {width:auto;min-height:42px;padding:9px 12px}
+#my-rallies .point-tabs {border-top:1px solid #dce3db;padding-top:10px}
+#my-rallies .point-tabs .chip {min-height:38px}
+#my-rallies .point-fields,#share-box .point-fields {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#my-rallies .point-fields label,#share-box .point-fields label {min-width:0;font-size:13px;font-weight:600}
+#my-rallies .point-fields label:last-child {grid-column:1/-1}
+#my-rallies .point-fields select,#my-rallies .point-replay select,#share-box .point-fields input {
+  display:block;width:100%;min-width:0;min-height:42px;border:1px solid #bacdc3;border-radius:9px;
+  background:white;color:#123f32;padding:7px;font-size:16px;text-overflow:ellipsis
+}
+#my-rallies .point-saved {padding:12px;background:#eef6e7;border-radius:12px}
+#my-rallies .court-order {display:block;width:130px;margin:8px auto}
+#my-rallies summary,#share-box summary {padding-block:12px;cursor:pointer;font-weight:650}
+#share-box .share-full,#share-box .share-trim {border-top:1px solid #dce3db}
+@media(max-width:760px) {
+  .studioGrid.point-review {gap:8px}
+  .point-review>.stack:first-child {position:sticky;top:0;z-index:3;background:#f8f9f5}
+  .point-review>.stack:first-child>.link {
+    display:inline-flex;align-items:center;min-height:36px;margin-top:0;font-size:.85rem
+  }
+  .point-review>.stack:first-child>.meta {
+    margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+  }
+  .point-review .studioScreen video {max-height:30vh}
+  .point-review .reviewModes {flex-wrap:nowrap;overflow:auto}
+  .point-review .reviewModes button {white-space:nowrap;flex-shrink:0}
+  .point-review #my-rallies {padding:12px}
+  #my-rallies .rally-results>*+* {margin-top:8px}
+  #my-rallies .actions .btn {flex:0 1 auto;font-size:14px}
+}
+#my-rallies .point-time {display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:13px;font-variant-numeric:tabular-nums;margin-bottom:6px}
+#my-rallies .point-time button {padding-block:6px}

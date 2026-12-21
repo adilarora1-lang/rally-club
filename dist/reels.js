@@ -453,3 +453,83 @@ document.addEventListener("click", async (ev) => {
   persist();
   drawReel(s);
 });
+
+// Point sharing creates an independent local file. Never redirect an export
+// failure to the original upload or carry over the original's publish state.
+function pointRange(start,end,duration) {
+  if (![start,end,duration].every(Number.isFinite) || start<0 || end>duration ||
+      end-start<0.5 || end-start>90 || (start===0 && end===duration)) return null;
+  return {start,end};
+}
+function preparePointClip(s,clip) {
+  if (s.busy || s.reelBusy) return;
+  s.player.pause();
+  s.chooseMode("share");
+  drawShare(s);
+  const box = s.room.querySelector(".share-trim");
+  if (!box) return;
+  const full = s.room.querySelector(".share-full");
+  if (full) full.open=false;
+  box.open = true;
+  box.querySelector("[name=from]").value = reelNumber(clip.start);
+  box.querySelector("[name=to]").value = Math.floor(clip.end*100)/100;
+  box.querySelector("[name=to]").dispatchEvent(new Event("input",{bubbles:true}));
+  box.scrollIntoView({block:"nearest"});
+}
+
+function mountClipShare(s) {
+  const box = s.room.querySelector(".share-trim");
+  if (!box) return;
+  const from = box.querySelector("[name=from]"), to = box.querySelector("[name=to]");
+  const status = box.querySelector('[role="status"]');
+  const preview = box.querySelector(".clip-preview"), create = box.querySelector(".clip-create");
+  const full = s.room.querySelector(".share-full");
+  const range = () => pointRange(from.valueAsNumber,to.valueAsNumber,s.duration);
+  const update = () => {
+    const r = range();
+    delete status.dataset.error;
+    status.textContent = r ? time(r.start)+" – "+time(r.end)+" · "+(r.end-r.start).toFixed(1)+txt("秒"," s") :
+      txt("元の動画より短い0.5～90秒の区間を選択してください。","Choose 0.5–90 seconds, shorter than the original.");
+    preview.disabled = create.disabled = !r;
+  };
+  box.oninput = update;
+  update();
+  box.ontoggle = () => { if (box.open && full) full.open=false; };
+  if (full) full.ontoggle = () => { if (full.open) box.open=false; };
+  preview.onclick = () => {
+    const r = range();
+    if (r) playMatchMoment(s,r);
+  };
+  create.onclick = async () => {
+    const r = range();
+    if (!r || s.busy || s.reelBusy) return;
+    const library = recordings;
+    s.reelBusy = true;
+    s.player.pause();
+    for (const el of [from,to,preview,create]) el.disabled=true;
+    let output;
+    try {
+      output = await encodeReel(s,[r],status);
+      const name = txt("ラリー","Rally")+" "+time(r.start).replaceAll(":","-")+
+        (output.file.type==="video/mp4" ? ".mp4" : ".webm");
+      const file = new File([output.file],name,{type:output.file.type});
+      const id = crypto.randomUUID(), fingerprint = await matchFingerprint(file);
+      if (s.abort.signal.aborted || library!==recordings) return;
+      // Private WebKit sessions may stall on File objects in IndexedDB.
+      // This path is bounded to 90 seconds of newly encoded media.
+      await mediaDB("readwrite",id,{clipBytes:await file.arrayBuffer(),type:file.type});
+      if (s.abort.signal.aborted || library!==recordings) return;
+      state.uploads.push({id,name,kind:"reel",linked:false,fingerprint,tags:[],
+        sessionId:s.record.sessionId || null});
+      persist();
+      closeAndGo("recording/"+id);
+    } catch {
+      status.dataset.error="1";
+      status.textContent = txt("書き出せませんでした。この画面を開いたまま再試行してください。共有はされていません。","Export failed. Keep this tab visible and retry in a supported browser. Nothing was shared.");
+    } finally {
+      if (output) URL.revokeObjectURL(output.url);
+      s.reelBusy=false;
+      for (const el of [from,to,preview,create]) el.disabled=false;
+    }
+  };
+}

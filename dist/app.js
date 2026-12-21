@@ -250,10 +250,10 @@ function nav(mobile = false) {
   const page = route().split("/")[0];
   const items = [
     ["home", "⌂", txt("ホーム", "Home"), ["welcome"]],
-    ["play", "◎", mobile ? txt("ゲーム", "Games") : txt("ゲームを探す", "Find a game"), ["live", "session", "players", "player"]],
+    ["play", "◎", mobile ? txt("募集", "Games") : txt("参加できる募集を探す", "Find a game"), ["live", "session", "players", "player"]],
     ["clubs", "⚑", txt("リーグ", "Leagues"), ["club", "league", "league-preview", "season", "invite"]],
     ["video", "▷", txt("動画", "Video"), ["recording", "watch"]],
-    ["profile", "◴", txt("マイゲーム", "My game"), []],
+    ["profile", "◴", txt("上達の記録", "My progress"), []],
   ];
   return items.map(([id, icon, label, related]) => {
     const current = page === id || related.includes(page);
@@ -344,30 +344,62 @@ function replayCard() {
     "</span></button></div>"
   );
 }
-let featuredFormat = "all";
+function currentFinderFilters() {
+  const today=tokyoToday(), weekend=weekendDates(today);
+  if (!Object.keys(gameFilters).length) {
+    gameFilters = {area:"",level:"",when:"",...(state.prefs || {})};
+    gameFilters.weekend = gameFilters.weekend === weekend[1];
+  }
+  gameFilters.level = tennisLevel(gameFilters.level);
+  if (gameFilters.date && gameFilters.date < today) gameFilters.date = "";
+  return gameFilters;
+}
+function saveFinderFilters() {
+  state.prefs = {...gameFilters, weekend:gameFilters.weekend && weekendDates(tokyoToday())[1]};
+  persist();
+}
+function finderTimeOptions() {
+  return [["",txt("いつでも","Any time")],["am",txt("午前","Morning")],
+    ["afternoon",txt("午後 12〜18時","Afternoon")],["evening",txt("夜 18時〜","Evening")]];
+}
+function homeFilterSummary() {
+  return filterDescription() ? meta(esc(filterDescription())) + action(txt("条件をクリア","Clear filters"),"broaden","all") : "";
+}
 function gameShelf() {
+  const featuredFormat=currentFinderFilters().format || "all";
   const choices = [
-    ["all", txt("すべて", "All games")],
+    ["all", txt("全種目", "All formats")],
+    ["practice",sessionFormat("practice")],
     ["singles", fmt("singles")],
     ["doubles", fmt("doubles")],
   ];
   return `<section class="section homeShelf" aria-labelledby="nearby-title">
     <div class="sectionhead wrap">
-      <h2 id="nearby-title">${txt("次のゲームを探す", "Find your next game")}</h2>
-      <div class="actions">${link(txt("条件で探す", "All filters"), "play", "link")}${link(txt("選手を探す", "Find players"), "players", "link")}</div>
+      <h2 id="nearby-title">${txt("参加できる募集", "Find your next game")}</h2>
+      <div class="actions">${link(txt("条件で探す", "All filters"), "play", "link")}${link(txt("練習相手を探す", "Find a hitting partner"), "players", "link")}</div>
     </div>
     <div class="chips shelfchips">${choices.map(([v, label]) => `<button type="button" class="chip ${featuredFormat === v ? "on" : ""}" data-a="featured" data-v="${v}" aria-pressed="${featuredFormat === v}">${label}</button>`).join("")}</div>
+    <div id="home-filter-summary">${homeFilterSummary()}</div>
     ${publicGameList("preview")}
   </section>`;
+}
+function refreshShelf() {
+  for (const chip of document.querySelectorAll(".shelfchips button")) {
+    const selected = chip.dataset.v === (gameFilters.format||"all");
+    chip.classList.toggle("on", selected);
+    chip.setAttribute("aria-pressed",String(selected));
+  }
+  if ($("#home-filter-summary")) $("#home-filter-summary").innerHTML=homeFilterSummary();
+  loadPublicGames();
 }
 function homeHero() {
   return `<section class="hero"><div class="heroText">
     <h1 class="heroTitle">${txt("もっと打とう。","Play more.")} <span>${txt("もっと上手く。","Play better.")}</span></h1>
     <p>${txt("東京で同じレベルの相手を探し、仲間とテニスを企画。AIが見つけたラリー候補を動画で振り返ろう。", "Find players at your level in Tokyo, organise games with friends and review your rallies with AI-assisted video analysis.")}</p>
     <div class="heroActions">
-      ${link(txt("ゲームを探す", "Find a game") + '<span aria-hidden="true">→</span>', "play", "btn lime")}
-      ${btn(txt("ゲームを企画", "Organise a game"), "postoptions", "ghost")}
-      ${link(txt("プレーを分析", "Analyse my game"), "video", "btn ghost")}
+      ${link(txt("参加できる募集を探す", "Find a game") + '<small id="finder-home-count" aria-live="polite"></small><span aria-hidden="true">→</span>', "play", "btn lime")}
+      ${btn(txt("参加者を募集する", "Organise a game"), "postoptions", "ghost")}
+      ${link(txt("動画で振り返る", "Analyse my game"), "video", "btn ghost")}
     </div>
   </div><div class="photo" role="img" aria-label="${txt("東京スカイツリーを背景に、男子ダブルスでサーブを打つ選手とリターンを待つ相手ペア", "A player serves in a men's doubles match with Tokyo Skytree beyond the court.")}"></div></section>`;
 }
@@ -586,7 +618,7 @@ function club() {
       '<div class="card pad"><div class="sectionhead"><h2>' +
       txt("クラブゲーム", "Club games") +
       "</h2>" +
-      btn(txt("ゲームを募集", "Post a game"), "postgame", "small") +
+      btn(txt("参加者を募集する", "Organise a game"), "postgame", "small") +
       "</div>" +
       gameRows(
         allGames().filter(
@@ -889,14 +921,15 @@ function weekendDates(today) {
   return [localDate(today, 6-day), localDate(today, 7-day)];
 }
 function filterDescription() {
-  const {area, level, format, date, when, weekend} = gameFilters;
-  return [area, level && lvl(level), format && fmt(format),
+  const {area, level, format, date, when, weekend,flex} = gameFilters;
+  return [area,level && lvl(level)+(Number(flex)?" ±"+flex:""),format && sessionFormat(format),
     weekend ? txt("今週末","This weekend") : date && dayLabel(date),
-    when && (when === "am" ? txt("午前", "AM") : txt("午後", "PM"))].filter(Boolean).join(" · ");
+    when==="pm" ? txt("午後全体","All PM") : when==="evening" ? txt("夜 18時〜","Evening from 18:00") :
+      when==="afternoon" ? txt("午後 12〜18時","Afternoon 12:00–18:00") : when==="am" && txt("午前","Morning")].filter(Boolean).join(" · ");
 }
 function applyFilters(values, quick = "") {
   const today = tokyoToday();
-  const {area, level, format, when} = values;
+  const {area, level, format, when,flex} = values;
   let date = values.date;
   let weekend = !date && gameFilters.weekend;
   if (quick) {
@@ -905,47 +938,38 @@ function applyFilters(values, quick = "") {
     if (toggleOff) date = "";
     weekend = quick === "weekend" && !toggleOff;
   }
-  gameFilters = {area:area.trim(),level,format,when,date,weekend:!!weekend};
-  // Keep saved dates absolute so a previous weekend doesn't silently move forward.
-  state.prefs = {...gameFilters, weekend:weekend && weekendDates(today)[1]};
-  persist();
+  gameFilters = {area:area.trim(),level,format,when,flex,date,weekend:!!weekend};
+  saveFinderFilters();
   updateFinder();
   if (quick) $('#filters [data-v="'+quick+'"]').focus({preventScroll:true});
   else $("#resultsTitle").focus();
 }
 function play() {
   const {search,demos} = finderContent();
-  return `<div class="pageTop playHeading"><h1>${txt("ゲームを探す","Find a game")}</h1>
-      ${link(txt("選手を探す","Find players"),"players","btn")}
+  return `<div class="pageTop playHeading"><h1>${txt("参加できる募集を探す","Find a game")}</h1>
+      ${btn(txt("参加者を募集する","Organise a game"),"postoptions","small")}
     </div>
     <div id="finder-search">${search}</div>
-    <div id="spare-places"></div>
-    <div id="player-discovery"></div>
-    <section class="section stack findFallback">
-      <h2>${txt("まだ相手が決まっていない？","Still looking for a partner?")}</h2>
-      ${meta(txt("コートを予約する前でも、公開プロフィールから相手を探したり、コート未定で募集したりできます。","Browse public profiles or organise a game while you’re still looking for a court."))}
-      <div class="actions">${link(txt("公開プロフィールを見る","Browse players"),"players")}${btn(txt("ゲームを企画","Organise a game"),"postoptions","primary")}</div>
-    </section>
+    <div id="player-discovery" tabindex="-1"></div>
+    <div class="actions finder-directory">${link(txt("名前で選手を探す","Look up a player by name"),"players","link")}</div>
     <details class="sampleGames"><summary>${txt("デモで参加を試す","Try a demo game")}</summary>
       ${meta(txt("この端末で試せます。実際の予約は行いません。","Practise here without making a real booking."))}
+      ${btn(txt("デモで募集を試す","Practise hosting a demo"),"demopost","small")}
       <div id="finder-demos">${demos}</div>
     </details>`;
 }
-function mountFinderExtras(refreshPlacesOnly = false) {
-  const extensions = [
-    ["#spare-places", typeof mountSparePlaces === "function" && mountSparePlaces],
-    ["#player-discovery", typeof mountPlayerDiscovery === "function" && mountPlayerDiscovery],
-  ];
-  for (const [selector,mount] of extensions) {
-    if (refreshPlacesOnly && selector !== '#spare-places') continue;
-    const root = $(selector);
-    if (!root || !mount) continue;
-    // The directory and normal game search remain usable if an optional module fails.
-    Promise.resolve().then(() => root.isConnected && mount(root)).catch(() => {
-      if (root.isConnected && !root.hasChildNodes())
-        root.textContent = txt("追加情報を読み込めませんでした。","Additional listings could not be loaded.");
-    });
-  }
+function mountFinderExtras() {
+  const root = $("#player-discovery");
+  if (!root || typeof mountPlayerDiscovery!=="function") return;
+  Promise.resolve().then(()=>root.isConnected && mountPlayerDiscovery(root)).then(()=>{
+    if (!root.isConnected || qs().get("availability")!=="1") return;
+    const editor = root.querySelector(".hit-editor");
+    if (editor) editor.open = true;
+    root.focus({preventScroll:true});
+    root.scrollIntoView({block:"start"});
+  }).catch(()=>{
+    if (root.isConnected) root.textContent=txt("選手情報を読み込めませんでした。","Couldn’t load player availability.");
+  });
 }
 function refreshDemoGames() {
   if (route() === "play") {
@@ -960,24 +984,13 @@ function updateFinder() {
   $("#finder-search").innerHTML = search;
   $("#finder-demos").innerHTML = demos;
   loadPublicGames();
-  mountFinderExtras(true);
 }
 function finderContent() {
-  const today = tokyoToday(), weekend = weekendDates(today);
-  if (!Object.keys(gameFilters).length) {
-    gameFilters = {area:"",level:"",when:"",...(state.prefs || {})};
-    gameFilters.weekend = gameFilters.weekend === weekend[1];
-  }
-  gameFilters.level = tennisLevel(gameFilters.level);
-  if (gameFilters.date && gameFilters.date < today) gameFilters.date = "";
-  const {area,level,format,date,when} = gameFilters;
-  const applied = filterDescription();
+  const today = tokyoToday();
+  const {area,level,format,date,when,flex} = currentFinderFilters();
+  const applied = filterDescription(), params = finderParams(gameFilters);
   const games = allGames().filter(g =>
-    g.date >= today && (g.scope !== "club" || g.club === clubKey()) &&
-    (!area || [g.station,g.area,g.ja,g.venue].some(a=>a?.toLowerCase().includes(area.toLowerCase()))) &&
-    (!level || tennisLevel(g.level) === level) && (!format || g.format === format) &&
-    (gameFilters.weekend ? weekend.includes(g.date) : !date || g.date===date) &&
-    (!when || (when==="am" ? g.hour<"12:00" : g.hour>="12:00")));
+    g.date >= today && (g.scope !== "club" || g.club === clubKey()) && publicSessionMatches(g,params));
   const all = ["",txt("すべて","All")];
   const choices = [
     ["today",txt("今日","Today"),date===today],
@@ -988,16 +1001,17 @@ function finderContent() {
     <form id="filters" class="card pad stack">
       <div class="chips">${choices.map(([key,label,active])=>`<button type="button" class="chip ${active?"on":""}" aria-pressed="${!!active}" data-a="quickdate" data-v="${key}">${label}</button>`).join("")}</div>
       <div class="filterGrid">
-        <label class="field">${txt("駅・エリア","Station or area")}<input name="area" placeholder="${txt("例：用賀","e.g. Yoga")}" value="${esc(area)}"></label>
-        <label class="field">${txt("レベル","Level")}<select name="level">${options([all,...levelOptions()],level)}</select></label>
-        <label class="field">${txt("種目","Format")}<select name="format">${options([all,["singles",fmt("singles")],["doubles",fmt("doubles")]],format)}</select></label>
+        <label class="field">${txt("駅・エリア","Station or area")}<input name="area" list="finder-areas" placeholder="${txt("例：用賀","e.g. Yoga")}" value="${esc(area)}"><datalist id="finder-areas">${areaOptions()}</datalist></label>
+        <label class="field">${txt("レベル","Level")}<select name="level">${options([all,...levelOptions().map(([n,label])=>[n,txt(label,"Level "+n)])],level)}</select></label>
+        <label class="field">${txt("レベルの幅","Level range")}<select name="flex">${options([["0",txt("同じレベル","Exact")],["1","±1"],["2","±2"]],flex||"0")}</select></label>
+        <label class="field">${txt("種目","Format")}<select name="format">${options([all,["practice",sessionFormat("practice")],["singles",fmt("singles")],["doubles",fmt("doubles")]],format)}</select></label>
         <label class="field">${txt("日付","Date")}<input type="date" name="date" min="${today}" value="${esc(date)}"></label>
-        <label class="field">${txt("時間帯","Time")}<select name="when">${options([["",txt("いつでも","Any time")],["am",txt("午前","AM")],["pm",txt("午後","PM")]],when)}</select></label>
-        <button class="btn primary">${txt("検索","Search")}</button>
+        <label class="field">${txt("時間帯","Time")}<select name="when">${options(when==="pm"?[...finderTimeOptions(),["pm",txt("午後全体","All PM")]]:finderTimeOptions(),when)}</select></label>
       </div>
+      <div class="finder-tools">${levelGuide()}<button class="btn primary">${txt("検索","Search")}</button></div>
     </form>
     <section class="section results">
-      <div class="sectionhead wrap"><h2 id="resultsTitle" tabindex="-1">${txt("募集中のゲーム","Open games")}</h2>${applied ? btn(txt("条件をクリア","Clear filters"),"resetfilters","small") : ""}</div>
+      <div class="sectionhead wrap"><h2 id="resultsTitle" tabindex="-1">${txt("募集一覧","Games and practice")}</h2>${applied ? btn(txt("条件をクリア","Clear filters"),"resetfilters","small") : ""}</div>
       ${applied ? meta(esc(applied)) : ""}
       ${publicGameList("finder")}
     </section>`;
@@ -1019,7 +1033,11 @@ function options(items, value) {
 }
 function courtOptions(ward) {
   return tokyoCourts.filter(([name]) => !ward || name === ward)
-    .map(([name, roman, venue]) => '<option value="'+esc(venue)+'">'+esc(name+' · '+roman)+'</option>').join("");
+    .map(([name, roman, venue, english]) => {
+      const area = roman[0].toUpperCase() + roman.slice(1);
+      const label = lang === "ja" ? name + " · " + area : (english || venue) + " · " + area;
+      return '<option value="'+esc(venue)+'" label="'+esc(label)+'">'+esc(label)+'</option>';
+    }).join("");
 }
 document.addEventListener("change", e => {
   if (e.target.id === "court-ward")
@@ -1057,9 +1075,11 @@ function defaultGameDate() {
   const today = tokyoToday();
   return Date.parse(today + "T19:00:00+09:00") > Date.now() ? today : localDate(today, 1);
 }
-function postGame(source = null) {
+// Legacy hosts can repeat their original game. The only blank legacy form is a local demo.
+function postGame(source, demo=false) {
+  if (!source && !demo) return closeAndGo("session/new");
   block(
-    source ? txt("ゲームを再募集", "Repeat game") : txt("ゲームを募集", "Post a game"),
+    source ? txt("ゲームを再募集", "Repeat game") : txt("募集のデモ", "Practice game"),
     '<form id="gameform" class="stack"><div class="grid2">' +
       [
         ["station", txt("最寄り駅", "Station"), "text", ""],
@@ -1110,20 +1130,17 @@ function postGame(source = null) {
       txt("残り枠", "Open places") +
       '<input name="open" type="number" min="1" max="3" value="1" required></label><label class="field">' +
       txt("誰が参加できますか？", "Who can find and join this game?") +
-      '<select name="scope" aria-describedby="scope-hint"><optgroup label="' +
-      txt("実際のゲーム", "Post a real game") + '">' +
-      options([
+      '<select name="scope" aria-describedby="scope-hint">' +
+      (source ? options([
         ["live", txt("リンク限定", "Link only")],
         ["public", txt("一般公開", "Public on Rally Club")],
-      ], "live") +
-      (source ? "" : '</optgroup><optgroup label="' + txt("デモ", "Practice in the demo") + '">' +
-      options([
+      ], "live") : options([
         ["club", txt("クラブ内（デモ）", "Club first (demo)")],
         ["local", txt("地域に公開（デモ）", "Local players (demo)")],
-      ])) +
-      '</optgroup></select></label><p class="meta" id="scope-hint" aria-live="polite"></p>' +
+      ], "local")) +
+      '</select></label><p class="meta" id="scope-hint" aria-live="polite"></p>' +
       (source ? repeatChecks(false) : "") + '<button class="btn primary">' +
-      (source ? txt("新しい招待リンクを作成", "Create new invitation") : txt("投稿", "Post game")) +
+      (source ? txt("新しい招待リンクを作成", "Create new invitation") : txt("デモを保存", "Save demo")) +
       "</button></form>",
   );
   if (source) {
@@ -1718,7 +1735,7 @@ function setPage() {
   else if (r === "play") out = play();
   else if (r === "league") out = leagueForm();
   else if (r === "league-preview") out = previewLeague();
-  else if (["account","players","friends"].includes(r) || p[0]==="player") out = '<section id="player-content" aria-live="polite"></section><div class="actions">'+link(txt("選手一覧","Player directory"),"players","link")+link(txt("友だち","Friends"),"friends","link")+link(txt("アカウント","My account"),"account","link")+'</div>';
+  else if (["account","players","friends"].includes(r) || p[0]==="player") out = '<section id="player-content" aria-live="polite"></section><div class="actions">'+link(txt("練習相手を探す","Find a hitting partner"),"players","link")+link(txt("友だち","Friends"),"friends","link")+link(txt("アカウント","My account"),"account","link")+'</div>';
   else if (r === "groups") out = heading(txt("いつものグループ","My groups"))+'<section class="stack" data-groups></section>';
   else if (r === "profile") out = profile();
   else if (r === "technique") out = technique();
@@ -1930,15 +1947,21 @@ function getActions() {
         $("#shareurl").select();
       }
     },
-    featured: (v) => {
-      featuredFormat = v;
-      for (const chip of document.querySelectorAll(".shelfchips button")) {
-        const selected = chip.dataset.v === v;
-        chip.classList.toggle("on", selected);
-        chip.setAttribute("aria-pressed", String(selected));
+    featured: v => {
+      gameFilters.format = v==="all" ? "" : v;
+      saveFinderFilters();
+      refreshShelf();
+      $('.shelfchips .on')?.focus({preventScroll:true});
+    },
+    broaden: key => {
+      if (key==="all") gameFilters={area:"",when:"",level:""};
+      else if (["area","date","format","when","level"].includes(key)) {
+        gameFilters[key]="";
+        if (key==="date") gameFilters.weekend=false;
       }
-      loadPublicGames();
-      $('.shelfchips .on')?.focus({preventScroll: true});
+      saveFinderFilters();
+      if (route()==="play") updateFinder();
+      else refreshShelf();
     },
     previewpoint: v => playExamplePoint(Number(v)),
     close: closeModal,
@@ -2047,17 +2070,9 @@ function getActions() {
       go("club");
     },
     game: gameDetail,
-    postoptions: () => block(txt("ゲームを企画", "Organise a game"), `
-      <div class="organiseChoices">
-        <div>${btn(txt("単発ゲームを募集","Post a one-off game"),"postgame","primary")}
-          ${meta(txt("1つの時間帯で仲間を募集。リンク限定か一般公開を選べます。","Fill open places at one time. Invite friends by link or list the game publicly."))}</div>
-        <div>${link(txt("合同練習を企画","Create a shared session"),"session/new")}
-          ${meta(txt("複数のコートと時間帯、キャンセル待ちを1つの招待で管理。","One invitation for multiple courts, time slots and waitlists."))}</div>
-        <div>${btn(txt("リーグを作成","Create a league"),"league")}
-          ${meta(txt("仲間8人で6週間。対戦日程と順位を共有できます。","Run a six-week singles season for eight friends with fixtures and standings."))}</div>
-        ${meta(txt("施設の予約は別途必要です。","Please book the court separately."))}
-      </div>`),
-    postgame: () => postGame(),
+    postoptions: () => closeAndGo("session/new"),
+    postgame: () => closeAndGo("session/new"),
+    demopost: () => postGame(null,true),
     repeatgame: repeatGame,
     join: (v) => {
       (state.joined ||= {})[v] = true;
@@ -2116,7 +2131,7 @@ function getActions() {
         ...new Set([...(state.points || []), Math.max(selected, 0)]),
       ];
       persist();
-      toast(txt("マイゲームに保存しました", "Saved to My game"));
+      toast(txt("上達の記録に保存しました", "Saved to My progress"));
     },
     discuss: reviewDialog,
     addedit: () => {
@@ -2279,7 +2294,7 @@ document.addEventListener("submit", async (e) => {
       persist();
       closeModal();
       refresh();
-      toast(txt("ゲームを投稿しました", "Game posted"));
+      toast(txt("デモを保存しました", "Demo saved"));
       break;
     }
     case "scoreform": {
@@ -2440,8 +2455,7 @@ if (gameFromInvite && liveGamePattern.test(gameFromInvite))
   history.replaceState(null, "", "/#live/" + gameFromInvite);
 function openPostRoute() {
   if (location.hash !== "#post") return;
-  history.replaceState(null, "", "/#play");
-  queueMicrotask(postGame);
+  history.replaceState(null, "", "#session/new");
 }
 openPostRoute();
 window.addEventListener("focus", () => {
@@ -2456,6 +2470,7 @@ if (
   location.replace("#home");
 // Do not render another account's library while resolving the current user.
 const libraryReady = liveFetch("profiles/me").then(data => {
+  checkHostIdentity(data);
   setCurrentPlayer(data);
   loadRecordingLibrary(data);
   const a = document.querySelector(".accountNav");
@@ -2468,7 +2483,7 @@ async function checkRecordingAccount() {
   if (!recordings) return;
   try {
     const data = await liveFetch("profiles/me");
-    if ((data.signedIn ? data.library : "guest") !== recordings.scope)
+    if (checkHostIdentity(data) !== recordings.scope)
       location.reload();
   } catch { /* A transient offline state must not switch accounts. */ }
 }

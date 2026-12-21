@@ -1,0 +1,140 @@
+"use strict";
+
+// Explicit Tokyo names only. Each row is one place, never a proximity rule.
+// The first two entries supply the bilingual suggestions. Include common alternate
+// readings here so ambiguous short names don't get expanded by fuzzy matching.
+const tokyoAreas = [
+  ["用賀", "Yoga", "Yōga", "Youga", "ようが", "ヨウガ", "ヨーガ"],
+  ["上用賀", "Kamiyoga", "Kami-Yoga", "Kamiyōga", "かみようが"],
+  ["二子玉川", "Futako-Tamagawa", "ふたこたまがわ"],
+  ["三軒茶屋", "Sangenjaya", "さんげんぢゃや", "さんげんじゃや"],
+  ["駒沢", "Komazawa", "駒澤", "こまざわ"],
+  ["駒沢大学", "Komazawa-daigaku", "駒澤大学", "Komazawa University"],
+  ["桜新町", "Sakura-shimmachi", "Sakura-shinmachi", "さくらしんまち"],
+  ["池尻大橋", "Ikejiri-Ohashi", "Ikejiri-Ōhashi"],
+  ["自由が丘", "Jiyugaoka", "Jiyūgaoka", "Jiyu-ga-oka", "じゆうがおか"],
+  ["下北沢", "Shimokitazawa", "Shimo-kitazawa", "しもきたざわ"],
+  ["経堂", "Kyodo", "Kyōdō"], ["成城学園前", "Seijogakuen-mae", "Seijōgakuen-mae"],
+  ["明大前", "Meidaimae"], ["学芸大学", "Gakugei-daigaku"],
+  ["中目黒", "Naka-meguro"], ["代官山", "Daikanyama"], ["恵比寿", "Ebisu"],
+  ["代々木", "Yoyogi"], ["代々木公園", "Yoyogi Park", "Yoyogi-koen"],
+  ["原宿", "Harajuku"], ["表参道", "Omotesando", "Omotesandō"],
+  ["六本木", "Roppongi"], ["広尾", "Hiroo"], ["麻布十番", "Azabu-juban", "Azabu-jūban"],
+  ["青山", "Aoyama"], ["外苑前", "Gaienmae"], ["千駄ヶ谷", "Sendagaya", "千駄ケ谷"],
+  ["吉祥寺", "Kichijoji", "Kichijōji"], ["三鷹", "Mitaka"], ["調布", "Chofu", "Chōfu"],
+  ["荻窪", "Ogikubo"], ["高円寺", "Koenji", "Kōenji"], ["池袋", "Ikebukuro"],
+  ["赤羽", "Akabane"], ["上野", "Ueno"], ["浅草", "Asakusa"], ["秋葉原", "Akihabara"],
+  ["東京", "Tokyo", "Tōkyō"], ["銀座", "Ginza"], ["新橋", "Shimbashi", "Shinbashi"],
+  ["田町", "Tamachi"], ["五反田", "Gotanda"], ["大井町", "Oimachi", "Ōimachi"],
+  ["蒲田", "Kamata"], ["豊洲", "Toyosu"], ["有明", "Ariake"], ["お台場", "Odaiba"],
+  ["東雲", "Shinonome"], ["葛西", "Kasai"], ["西葛西", "Nishi-kasai"],
+  ["北千住", "Kita-senju"], ["錦糸町", "Kinshicho", "Kinshichō"],
+];
+const tokyoWards = [
+  ["世田谷", "Setagaya"], ["練馬", "Nerima"], ["杉並", "Suginami"],
+  ["大田", "Ota", "Ōta"], ["江東", "Koto", "Kōtō"], ["足立", "Adachi"],
+  ["葛飾", "Katsushika"], ["品川", "Shinagawa"], ["江戸川", "Edogawa"],
+  ["北区", "Kita"], ["中央区", "Chuo", "Chūō"],
+  ["墨田", "Sumida"], ["新宿", "Shinjuku"], ["板橋", "Itabashi"], ["中野", "Nakano"],
+  ["港区", "Minato"], ["目黒", "Meguro"], ["荒川", "Arakawa"],
+  ["豊島", "Toshima"], ["文京", "Bunkyo", "Bunkyō"], ["千代田", "Chiyoda"],
+  ["台東", "Taito", "Taitō"], ["渋谷", "Shibuya", "しぶや"],
+];
+
+for (const [ja,en,...other] of tokyoWards) {
+  tokyoAreas.push([ja,en,...other,ja.endsWith("区") ? ja : ja+"区",en+"-ku",en+" Ward"]);
+}
+
+// Keep the v21 key format for unknown areas and for reading existing plans.
+function areaKey(name) {
+  return name.normalize("NFKC").toLowerCase().replace(/\s+/g, "").replace(/(駅|station)$/u, "");
+}
+const areaIndex = new Map();
+for (const names of tokyoAreas) {
+  const keys = [...new Set(names.flatMap(name => {
+    const key = areaKey(name);
+    return [key, key.replaceAll("-", "")];
+  }))];
+  for (const key of keys) areaIndex.set(key, keys);
+}
+function areaKeys(name) {
+  const key = areaKey(name);
+  return areaIndex.get(key) || [key];
+}
+function areaOptions() {
+  return tokyoAreas.map(([ja,en]) =>
+    '<option value="' + esc(txt(ja,en)) + '" label="' + esc(txt(en,ja)) + '"></option>').join("");
+}
+
+// Public venues are free text. Keep partial search for unlisted names while
+// avoiding suffix matches between distinct stations such as Yoga and Kamiyoga.
+function publicPlaceFilter(query) {
+  const key = areaKey(query);
+  const aliases = areaIndex.get(key);
+  if (!aliases) {
+    const literal = key || query.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "");
+    return value => value.normalize("NFKC").toLowerCase().replace(/\s+/g, "").includes(literal);
+  }
+  // Aliases come only from the dictionary. Treat the start of a venue name or
+  // a separator as a boundary, allowing a Japanese facility suffix.
+  const patterns = aliases.map(alias => {
+    const token = [...alias].join("\\s*");
+    return new RegExp("(?:^|[^\\p{L}\\p{M}])" + token + (/[a-z]$/.test(alias) ? "(?=$|[^a-z]|station\\b)" : ""), "u");
+  });
+  return value => {
+    const name = value.normalize("NFKC").toLowerCase();
+    const exact = areaIndex.get(areaKey(name));
+    return exact ? exact === aliases : patterns.some(pattern => pattern.test(name));
+  };
+}
+
+// The venue picker saves the Japanese name. Search exact directory entries
+// by either label or their ward, without expanding private player preferences.
+const venueNames = new Map();
+for (const [ward, , ja, en] of tokyoCourts) {
+  for (const name of [ja, en]) {
+    const key = areaKey(name);
+    const labels = venueNames.get(key) || new Set();
+    labels.add(ward).add(ja).add(en);
+    venueNames.set(key, labels);
+  }
+}
+function publicAreaFilter(query) {
+  const matches = publicPlaceFilter(query);
+  return value => {
+    if (!value) return false;
+    if (matches(value)) return true;
+    const names = venueNames.get(areaKey(value));
+    return !!names && [...names].some(matches);
+  };
+}
+
+// Both Worker and browser use Tokyo wall times from the public listing.
+// Visibility, capacity and waitlist eligibility are checked by the caller.
+function publicLevelRange(params) {
+  const level = Number(tennisLevel(params.get("level")));
+  if (!level) return [];
+  const radius = Math.min(2, Math.max(0, Math.trunc(Number(params.get("flex") || params.get("tolerance")) || 0)));
+  return tennisLevels.map((_,i)=>String(i+1)).filter(n=>Math.abs(Number(n)-level)<=radius);
+}
+function publicTimeBounds(when) {
+  switch (when) {
+    case "am": return ["00:00","12:00"];
+    case "pm": return ["12:00","24:00"]; // Existing saved searches
+    case "afternoon": return ["12:00","18:00"];
+    case "evening": return ["18:00","24:00"];
+    default: return ["00:00","24:00"];
+  }
+}
+function publicSessionMatches(item, params) {
+  const dates = params.getAll("date").filter(Boolean);
+  const format = params.get("format"), area = params.get("area")?.trim();
+  const [start,end] = publicTimeBounds(params.get("when"));
+  if (dates.length && !dates.includes(item.date)) return false;
+  if (format && item.format !== format) return false;
+  if (item.hour < start || item.hour >= end) return false;
+  if (params.get("level") && item.level && !publicLevelRange(params).includes(tennisLevel(String(item.level)))) return false;
+  if (!area) return true;
+  const matches = publicAreaFilter(area);
+  return [item.station,item.venue,item.court].some(value=>value && matches(value));
+}

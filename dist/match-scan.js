@@ -952,7 +952,13 @@ function rallyScanDone(s) {
   // Keep the singles cursor intact if the recording is reclassified.
   return s.match.finished || (doublesReview(s) && !!s.match.jobs);
 }
-async function analyzeMatch(s, signal) {
+function hasSoundHighlights(sound) {
+  return !!sound?.done && sound.runs?.some(r=>r.reply || r.hits.length>=2);
+}
+function highlightsReady(s) {
+  return !needsPlayerScan(s) && (hasSoundHighlights(s.match.sound) || !!s.match.jobs || s.match.finished);
+}
+async function analyzeMatch(s, signal, quick = false) {
   if (s.record.courtView) return analyzeCourt(s, signal);
   if (s.file && needsPlayerScan(s)) {
     await collectImpacts(s, signal, saveMatchScan);
@@ -960,7 +966,7 @@ async function analyzeMatch(s, signal) {
     await saveMatchScan(s);
   }
   // An existing visual review can add sound without rebuilding its jobs.
-  if (rallyScanDone(s)) return;
+  if (rallyScanDone(s) || (quick && highlightsReady(s))) return;
   const m = s.match,
     duration = s.duration;
   await usingMatchDecoder(s, signal, async (video, seek) => {
@@ -988,7 +994,7 @@ async function analyzeMatch(s, signal) {
       await saveMatchScan(s);
       if (!s.abort.signal.aborted) drawMatchQueue(s);
     }
-    if (doublesReview(s)) return;
+    if (quick || doublesReview(s)) return;
     if (m.checked < m.jobs.length) {
       s.loadingMatchModel = true;
       updateMatchProgress(s);
@@ -1112,11 +1118,12 @@ async function analyzeMatch(s, signal) {
     await saveMatchScan(s);
   });
 }
-async function launchMatchScan(s) {
-  const complete = () => rallyScanDone(s) && (s.record.courtView || !needsPlayerScan(s));
+async function launchMatchScan(s, quick = false) {
+  const complete = () => quick ? highlightsReady(s) : rallyScanDone(s) && (s.record.courtView || !needsPlayerScan(s));
   if (s.matchTask || s.abort.signal.aborted || !s.duration || complete())
     return;
   const controller = new AbortController();
+  s.quickScan = quick;
   s.matchTask = controller;
   s.matchError = "";
   s.match.paused = false;
@@ -1124,7 +1131,7 @@ async function launchMatchScan(s) {
   s.abort.signal.addEventListener("abort", cancel, { once: true });
   const run = async () => {
     try {
-      await analyzeMatch(s, controller.signal);
+      await analyzeMatch(s, controller.signal, quick);
     } catch (e) {
       s.match.paused = true;
       if (!controller.signal.aborted)
@@ -1335,6 +1342,7 @@ function drawMatchQueue(s) {
       studioButton(txt("ラリーを確認","Review rallies"),"matchrallies");
     return;
   }
+  const back = s.record.courtView ? "" : studioButton(txt("ラリーと記録に戻る","Back to highlights & stats"),"matchrallies");
   const oldOutcome = el.querySelector("#match-outcome")?.value;
   const previousItem = s.currentSuggestion?.id;
   const oldStroke = el.querySelector("#match-stroke")?.value,
@@ -1409,7 +1417,7 @@ function drawMatchQueue(s) {
       "Another tab is analyzing this recording.",
     ),
   }[s.matchError];
-  el.innerHTML = `<h2>${txt("試合全体のレビュー", "Whole-match review")}</h2><div id="match-progress" role="status"></div>${!m.finished ? meta(txt("このページを開いたまま分析します。一時停止して後で続けることもできます。", "Keep this page open during analysis. You can pause and resume from a saved checkpoint.")) : ""}${err ? meta(err) : ""}${!m.finished ? studioButton(s.matchTask ? txt("一時停止", "Pause scan") : txt("分析を再開", "Resume scan"), s.matchTask ? "matchpause" : "matchresume") : ""}
+  el.innerHTML = back + `<h2>${txt("試合全体のレビュー", "Whole-match review")}</h2><div id="match-progress" role="status"></div>${!m.finished ? meta(txt("このページを開いたまま分析します。一時停止して後で続けることもできます。", "Keep this page open during analysis. You can pause and resume from a saved checkpoint.")) : ""}${err ? meta(err) : ""}${!m.finished ? studioButton(s.matchTask ? txt("一時停止", "Pause scan") : (m.cursor || m.jobs ? txt("分析を再開", "Resume scan") : txt("詳しく映像を分析","Run visual analysis")), s.matchTask ? "matchpause" : "matchresume") : ""}
   ${
     m.jobs
       ? `${s.record.courtView ? courtSummary(items,s) : ""}<div class="chips">${Object.entries(names)
@@ -1482,10 +1490,8 @@ function playMatchMoment(s, item) {
 }
 function handleMatchAction(s, cmd, val) {
   if (!s?.match) return;
-  if (doublesReview(s)) {
-    if (cmd === "matchrallies") s.chooseMode("rallies");
-    return;
-  }
+  if (cmd==="matchrallies") return s.chooseMode("rallies");
+  if (doublesReview(s)) return;
   const item = s.currentSuggestion,
     choices = (s.record.matchDecisions ||= {});
   if (cmd === "matchmyhand") {
