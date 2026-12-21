@@ -16,10 +16,11 @@ import {
   runScannerFlow,
 } from "../tests/e2e/connected-flow.mjs";
 
-import { runVenueFlow } from "../tests/e2e/venue-flow.mjs";
+import { runVenueFlow, runPlacesFlow } from "../tests/e2e/venue-flow.mjs";
 
 const flows = {
   venue: runVenueFlow,
+  places: runPlacesFlow,
   connected: runConnectedFlow,
   scanner: runScannerFlow,
   discovery: runDiscoveryFlow,
