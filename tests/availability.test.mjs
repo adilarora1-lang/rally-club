@@ -134,3 +134,24 @@ test("a court correction cannot create a double-booking or change price, time or
   await host(path+"/cancel",{});
   assert.equal((await host(path+"/location",{...change,courts:["3","4"]})).status,409);
 });
+
+test("only the organiser can correct a station and its public search result",async t=>{
+  const {create,host,device}=setup(t);
+  const player=device("player");
+  const path=await create({visibility:"public",title:"Weekend hit"});
+  const correction={venue:"有明テニスの森公園",station:"国際展示場駅",courts:["4"],booked:true};
+  assert.equal((await player(path+"/location",correction)).status,403);
+  assert.equal((await host(path+"/location",{...correction,station:"x".repeat(81)})).status,400);
+  assert.equal((await get(host(path))).station,"Yoga");
+  const changed=await get(host(path+"/location",correction));
+  assert.equal(changed.title,"Weekend hit");
+  assert.equal(changed.station,correction.station);
+  const found=async area=>(await get(player("/public?area="+encodeURIComponent(area)))).items;
+  assert.equal((await found("Yoga")).length,0);
+  assert.equal((await found("国際展示場"))[0].id,path.slice(1));
+  assert.equal((await found("Koto"))[0].station,correction.station);
+  // An older client can edit just a court. Moving to a new venue clears stale directions.
+  const legacy={venue:correction.venue,booked:true,courts:["5"]};
+  assert.equal((await get(host(path+"/location",legacy))).station,correction.station);
+  assert.equal((await get(host(path+"/location",{...legacy,venue:"Other park"}))).station,"");
+});
