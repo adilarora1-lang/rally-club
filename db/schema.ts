@@ -185,3 +185,21 @@ export const discoveryMutes = sqliteTable("discovery_mutes", {
   player: text("player").notNull().references(() => playerProfiles.id),
   muted: text("muted").notNull().references(() => playerProfiles.id),
 }, t => [primaryKey({ columns: [t.player, t.muted] })]);
+
+// Each opt-in is good for one queue entry, including guest reservations.
+export const lineWaitlist = sqliteTable("line_waitlist", {
+  entry: integer("entry").primaryKey().references(() => courtEntries.seq, {onDelete: "cascade"}),
+  pairHash: text("pair_hash"),
+  expires: integer("expires").notNull(),
+  recipient: text("recipient"),
+  locale: text("locale").notNull(),
+  delivery: text("delivery").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  nextTry: integer("next_try").notNull().default(0),
+  status: text("status").notNull().default("pending"),
+}, t => [
+  uniqueIndex("line_pair").on(t.pairHash),
+  uniqueIndex("line_delivery").on(t.delivery),
+  index("line_pending").on(t.status,t.nextTry),
+  index("line_recipient").on(t.recipient)
+]);
