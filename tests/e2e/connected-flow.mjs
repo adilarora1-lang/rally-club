@@ -24,18 +24,29 @@ export async function runConnectedFlow(options) {
   await click(host, '.heroActions a[href="#play"]');
   await visible(host, "#filters");
   await host.goBack();
-  for (const [choice, target] of [
-    ["[data-a=postgame]", "#gameform"],
-    ["[data-a=league]", "#leagueform"],
-  ]) {
-    await click(host, ".heroActions [data-a=postoptions]");
-    await click(host, ".organiseChoices " + choice);
-    await visible(host, target);
-    await go(host, "home", ".heroActions");
-  }
   await click(host, ".heroActions [data-a=postoptions]");
-  await click(host, '.organiseChoices a[href="#session/new"]');
+  await visible(host, "#session-create");
+  await click(host, '.hostPage a[href="#league"]');
+  await visible(host, "#leagueform");
+  await host.goBack();
+  await visible(host, "#session-create");
   const f = host.locator("#session-create");
+  assert.equal(await f.locator(".sessionSlot").count(), 1);
+  assert.equal(await f.locator("[name=visibility]").inputValue(), "unlisted");
+  assert.equal(await f.locator("[name=waitlist]").isChecked(), true);
+  await f.locator("[name=station]").fill("Yoga");
+  await f.locator("[name=reserved]").fill("2");
+  await f.locator("[name=reserveSelf]").check();
+  await f.locator("[name=fee]").fill("800");
+  await click(host, '.langs [data-v="' + (lang === "ja" ? "en" : "ja") + '"]');
+  await visible(host, "#session-create");
+  assert.equal(await f.locator("[name=station]").inputValue(), "Yoga");
+  assert.match(await f.locator(".hostCount").innerText(), /800/);
+  await click(host, '.langs [data-v="' + lang + '"]');
+  await visible(host, "#session-create");
+  assert.equal(await f.locator("[name=reserved]").inputValue(), "2");
+  await f.locator("[name=reserved]").fill("0");
+  await click(host, ".hostExtras summary");
   await f.locator("[data-session-ward]").selectOption({ index: 1 });
   const venue = await f
     .locator("#session-directory option")
@@ -55,9 +66,17 @@ export async function runConnectedFlow(options) {
   await f.locator("[name=courtStatus]").selectOption("booked");
   await f.locator("[name=format]").selectOption("singles");
   await f.locator("[name=reserveSelf]").check();
+  assert.match(await f.locator(".hostCount").innerText(), lang==="ja" ? /あと1人/ : /1 more needed/);
   await click(host, action("add-slot"));
   await f.locator("[name=court]").nth(1).fill("Court B");
   await f.locator("[name=hour]").nth(1).fill("10:00");
+  await click(host, '.hostPage a[href="#session/demo"]');
+  await visible(host, "#session-demo");
+  await host.goBack();
+  await visible(host, "#session-create");
+  assert.equal(await f.locator("[name=venue]").inputValue(), venue);
+  assert.equal(await f.locator("[name=court]").nth(1).inputValue(), "Court B");
+  assert.ok((await f.locator(".hostSummary").innerText()).includes(venue));
   await layout(host, lang);
   const { id } = await submit(
     host,
@@ -127,12 +146,8 @@ export async function runDiscoveryFlow(options) {
   const a = await page(crypto.randomUUID()),
     b = await page(crypto.randomUUID()),
     viewer = await page();
-  const area =
-    "Yoga " +
-    crypto
-      .randomUUID()
-      .slice(0, 10)
-      .replace(/[^a-z]/g, "b");
+  const area = lang === "ja" ? "用賀駅" : "Yoga Station";
+  const partnerArea = lang === "ja" ? "Yōga" : "用賀";
   const date = new Date(Date.now() + 9 * 3600000 + 86400000 * 4)
     .toISOString()
     .slice(0, 10);
@@ -166,7 +181,7 @@ export async function runDiscoveryFlow(options) {
     await go(p, p === a ? "play" : "players", ".hit-editor summary");
     await click(p, ".hit-editor summary");
     const f = p.locator(".hit-editor form");
-    await f.locator("[name=area]").fill(area);
+    await f.locator("[name=area]").fill(p === a ? area : partnerArea);
     await f.locator("[name=audience]").selectOption("all");
     if (p === a) await f.locator("[name=repeat]").selectOption(day);
     else await f.locator("[name=date]").fill(date);
@@ -193,13 +208,14 @@ export async function runDiscoveryFlow(options) {
   await visible(a, ".hit-editor summary");
   assert.equal((await api(b, "profiles/discovery")).inbox.length, 0);
   assert.equal((await api(a, "profiles/discovery")).games.length, 0);
+  await api(b, "profiles/discovery", { action: "off" });
   await api(viewer, "games/" + game.id + "/cancel", {});
   check();
 }
 
 import { fileURLToPath } from "node:url";
 export async function runScannerFlow(options) {
-  const { page, go, check } = fixture(options),
+  const { page, go, check, api } = fixture(options),
     p = await page(crypto.randomUUID());
   await go(p, "video", "[data-a=upload]");
   await p.locator("[data-a=upload]").first().click();
@@ -216,12 +232,41 @@ export async function runScannerFlow(options) {
   await p.waitForFunction(
     () => document.querySelector("#own-player")?.readyState >= 2,
   );
-  await click(p, "[data-rally=scan]");
+  // The upload action starts the quick pass.
   await visible(p, "[data-rally=short]");
-  await visible(p, ".rally-format:enabled");
-  const count = await p.locator(".rally-results select option").count();
+  await p.waitForFunction(()=>!document.querySelector(".rally-format").disabled);
+  const count = await p.locator(".rally-clip option").count();
   assert.ok(count > 0 && count <= 5, "Expected one to five reviewable moments");
   assert.match(await p.innerText("[data-rally=mine]"), /\(0\)/);
+  await layout(p,options.lang);
+  if (options.mobile) {
+    const distance = await p.evaluate(()=>document.querySelector("[data-rally=save]").getBoundingClientRect().bottom -
+      document.querySelector("#own-player").getBoundingClientRect().top);
+    assert(distance<760,"Video and save should fit together, distance "+distance);
+  }
+  await click(p,"[data-rally=check]");
+  const selectedClip = await p.inputValue(".rally-clip");
+  await click(p,"[data-rally=play]");
+  await p.selectOption('[data-point=who]',"me");
+  await p.selectOption('[data-point=stroke]',"backhand");
+  await p.selectOption('[data-point=outcome]',"error");
+  await p.waitForFunction(()=>!document.querySelector("#own-player").paused);
+  const paused = await p.locator("#own-player").evaluate(async v=>{
+    v.pause();
+    await new Promise(ok=>{v.onseeked=ok;v.currentTime+=0.37});
+    return v.currentTime;
+  });
+  await click(p,"[data-rally=stamp]");
+  await click(p,"[data-rally=save]");
+  await visible(p,".point-saved");
+  assert.equal(await p.inputValue(".rally-clip"),selectedClip);
+  await visible(p,'.point-saved [data-progress="save-drill"]');
+  await click(p,"[data-rally=replayStat]");
+  await click(p,"[data-rally=stats]");
+  assert.equal(Number(await p.getAttribute(".tagList [data-progress=watch-tag]","data-id")),paused);
+  await visible(p,".tagList [data-progress=watch-tag]");
+  await click(p,"[data-mode=rallies]");
+  await click(p,"[data-rally=undoStat]");
   await click(p, "[data-rally=skip]");
   await click(p, "[data-rally=reviewed]");
   await click(p, "[data-rally=reset]");
@@ -243,6 +288,7 @@ export async function runScannerFlow(options) {
   }
   await visible(p, "[data-rally=reviewed]");
   assert.match(await p.innerText("[data-rally=reviewed]"), /\(1\)/);
+  await click(p, ".rally-settings summary");
   await p.selectOption(".rally-format", "singles");
   await p.selectOption(".rally-hand", "right");
   await p.waitForFunction(
@@ -272,6 +318,38 @@ export async function runScannerFlow(options) {
   );
   await click(p, "[data-studio=tag][data-value=fault]");
   await visible(p, ".tagList [data-progress=watch-tag]");
-  console.log("Manual fallback, reviewed clips", count);
+  await click(p,"[data-mode=share]");
+  await click(p,".share-trim summary");
+  await p.fill(".share-trim [name=from]","1");
+  await p.fill(".share-trim [name=to]","3");
+  await click(p,".clip-create");
+  await p.waitForSelector("#share-box a[download], .share-trim [data-error]");
+  assert.equal(await p.locator("#share-box a[download]").count(),1,
+    await p.locator("#share-box").innerText());
+  await p.reload();
+  await visible(p,"#share-box a[download]");
+  const publish = p.locator("#publish-recording");
+  await visible(p,"#publish-recording button:enabled");
+  assert.equal((await api(p,"videos/mine")).items.length,0);
+  assert.equal(await publish.locator("[name=audience]").inputValue(),"unlisted");
+  await publish.locator("[name=consent]").check();
+  await publish.locator("[name=audience]").selectOption("public");
+  assert.equal(await publish.locator("[name=consent]").isChecked(),false);
+  await publish.locator("[name=audience]").selectOption("unlisted");
+  await publish.locator("[name=consent]").check();
+  const {id} = await submit(p,"#publish-recording button","/publish");
+  const meta = await api(p,"videos/"+id);
+  assert.deepEqual(meta.tags,[]);
+  assert(meta.duration>=1 && meta.duration<=3);
+  const viewer = await page();
+  await go(viewer,"watch/"+id,"#own-player");
+  await viewer.waitForFunction(()=>Number.isFinite(document.querySelector("#own-player").duration));
+  const seconds = await viewer.locator("#own-player").evaluate(v=>v.duration);
+  assert(seconds>1 && seconds<3);
+  await click(p,"[data-studio=revoke]");
+  await visible(p,"#publish-recording");
+  await p.waitForSelector("[data-studio=revoke]",{state:"detached"});
+  await api(viewer,"videos/"+id,undefined,404);
+  console.log("Manual fallback, reviewed clips", count,"export",seconds);
   check();
 }

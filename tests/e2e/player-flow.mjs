@@ -86,10 +86,21 @@ export async function runPlayerFlow(options) {
     await guest.locator("#public-games").innerText(),
     /Hidden host/,
   );
+  // Existing one-off links stay usable even though all new invitations use sessions.
+  await click(guest, link(listed));
+  await visible(guest, "#livejoin");
+  assert.equal(await guest.locator('#livegame a[href*="calendar.google"]').count(), 0);
+  await go(host, "live/" + listed, "[data-a=livecopy]");
+  assert.ok(await host.locator("#livegame button").first().evaluate(b=>b.dataset.a==="livecopy"));
+  await click(host, "[data-a=repeatgame]");
+  await visible(host, "#gameform[data-repeat]");
+  assert.equal(await host.locator("#gameform [name=scope]").inputValue(), "public");
+  await click(host, "#modal [data-a=close]");
   await api(host, "games/" + listed + "/cancel", {});
   await api(host, "games/" + unlisted + "/cancel", {});
 
   await go(host, "session/new", "#session-create");
+  await click(host, ".hostExtras summary");
   for (const [key, value] of Object.entries({
     title: name,
     venue: "Test park",

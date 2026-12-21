@@ -49,8 +49,9 @@ async function assertCount(p, count) {
     .locator("#stats-box .statStrip strong")
     .allTextContents();
   assert.ok(stats.length);
+  if (!count) assert(stats.every(text=>text==="—"));
   assert.equal(
-    stats.reduce((n, text) => n + Number(text), 0),
+    stats.reduce((n, text) => n + (text === "—" ? 0 : Number(text)), 0),
     count,
   );
 }
@@ -130,6 +131,7 @@ export async function runVideoFlow(options) {
   assert.equal(Number(replayLink.split("&t=")[1]), taggedAt);
   await progress.close();
   await click(owner, "[data-mode=share]");
+  await click(owner,".share-full summary");
   await visible(owner, share + " button");
   await layout(owner, lang);
   const form = owner.locator(share);
