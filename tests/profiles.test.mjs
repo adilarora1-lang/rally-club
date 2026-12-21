@@ -349,3 +349,29 @@ test("bilingual game alerts and polling respect station boundaries, public statu
     assert.deepEqual(poll.games,panel.games);
   }
 });
+
+test("saved places belong to one signed-in account and never appear in profile, friend or search responses",async t=>{
+  const {api,db}=await profileTestApi();
+  t.after(()=>db.close());
+  const places=["Private court","世田谷区","Yoga Station"];
+  const initial=await (await api("/places","one")).json();
+  assert.deepEqual(initial.places,[]);
+  const body={places,scope:initial.scope};
+  assert.equal((await api("/places",null)).status,401);
+  assert.equal((await api("/places",null,body)).status,401);
+  assert.equal((await api("/places","one",body,"https://another.test")).status,403);
+  assert.equal((await api("/places","two",body)).status,409);
+  for(const invalid of [null,"Ariake",[" "],[123],["x".repeat(81)]])
+    assert.equal((await api("/places","one",{scope:initial.scope,places:invalid})).status,400);
+  const result=await api("/places","one",{...body,owner:"two",date:"2099-01-01",places:[...places,"Yoga Station"]});
+  assert.equal(result.status,200);
+  assert.match(result.headers.get("cache-control"),/no-store/);
+  assert.deepEqual(await result.json(),body);
+  assert.deepEqual(await (await api("/places","one")).json(),body);
+  assert.deepEqual((await (await api("/places","two")).json()).places,[]);
+  const profile=await (await api("/me","one",{name:"Player",years:2,level:"5",listed:true})).json();
+  for(const path of ["","/"+profile.profile.id,"/friends","/discovery"])
+    assert.doesNotMatch(await (await api(path,"two")).text(),/Private court|世田谷区|Yoga Station/);
+  assert.equal((await api("/places","one",{...body,places:[]})).status,200);
+  assert.deepEqual((await (await api("/places","one")).json()).places,[]);
+});

@@ -33,6 +33,7 @@ test("new public slots use the same station, venue, level and time rules as publ
   assert.equal((await host("/"+id+"/publish",{confirmed:true,slot:0},"sessions")).status,200);
   for(const [query,count] of [
     ...["Yoga","Yoga Station","用賀","用賀駅","世田谷","Setagaya"].map(area=>["area="+area,1]),
+    ["area=Ueno&area=Yoga&area=用賀駅",1],["area=Ueno&area=上用賀",0],
     ["area=Kamiyoga",0],["level=5",0],["level=5&flex=1",1],["level=4&flex=1",0],["level=4&flex=2",1],
     ["when=am",0],["when=pm",1],["when=afternoon",0],["when=evening",1],
     ["format=practice",0],["format=doubles",1],["date=2099-01-03&date="+date,1],["date=2099-01-05",0],
@@ -155,4 +156,29 @@ test("a published spare can match its public venue's stop without indexing the p
     assert.doesNotMatch(JSON.stringify(rows),/Private|渋谷|station/);
   }
   for (const query of ["Shibuya Station","渋谷"]) assert.deepEqual(await search(query),[]);
+});
+
+test("multi-location OR works across pages, keeps all other filters and lists each match once",async t=>{
+  const {device}=workerFixture(t), host=device("host"), viewer=device();
+  const ctx=context();
+  const filters={areas:["上野駅","Yoga Station","Ariake Tennis Park","江東区"],date,format:"singles",level:"6",when:"evening"};
+  const query=ctx.finderParams(filters);
+  assert.deepEqual(query.getAll("area"),filters.areas);
+  assert.deepEqual(ctx.finderParams({area:"Yoga"}).getAll("area"),["Yoga"]);
+  const expected=[];
+  for(let i=0;i<36;i++){
+    const venue=i%2?"有明テニスの森公園":"Local court";
+    const station=i%2?"有明テニスの森駅":i===0?"上用賀":"用賀駅";
+    const response=await host("",{...slot,venue,station,hostName:"Host",format:i===1?"doubles":"singles",
+      visibility:i===2?"unlisted":"public",open:1,requestKey:crypto.randomUUID()});
+    assert.equal(response.status,201);
+    if (i>2) expected.push((await response.json()).id);
+  }
+  const first=await (await viewer("?"+query)).json();
+  assert.equal(first.items.length,30);
+  query.set("after",first.next);
+  const second=await (await viewer("?"+query)).json();
+  assert.deepEqual([...first.items,...second.items].map(x=>x.id).sort(),expected.sort());
+  const alts=ctx.nearestAlternatives([slot],query);
+  assert.deepEqual([...alts[0].changes],["format"]);
 });

@@ -274,3 +274,20 @@ test("Rematch uses a fresh link-only draft with the same weekday and no identify
     assert.equal(slots[0].capacity,4);
   }
 });
+
+test("saved places collapse bilingual duplicates without merging a ward and a station",()=>{
+  const {run}=browser();
+  assert.equal(run(`
+    finderDirectory().every(({ja,en})=>{
+      lang="ja";
+      const saved=finderPlaceLabels([ja,en]);
+      lang="en";
+      return saved.length===1 && saved[0]===ja && finderPlaceLabels(saved)[0]===en;
+    })
+  `),true);
+  assert.deepEqual([...run('finderPlaceLabels(["Shibuya Ward","渋谷区","Shibuya Station","渋谷駅","West Court"])')],
+    ["Shibuya Ward","Shibuya Station","West Court"]);
+  run('gameFilters={area:"用賀駅"}');
+  assert.deepEqual([...run('finderParams(gameFilters).getAll("area")')],["用賀駅"]);
+  assert.match(run("filterDescription()"),/Yoga Station/);
+});
