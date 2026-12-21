@@ -74,8 +74,9 @@ function sessionSlotForm(hour="09:00") {
       ${sessionField(txt("コート番号","Court number"),'<input name="court" maxlength="60" placeholder="'+txt("未定でも可","Can be TBD")+'">')}
       ${sessionField(txt("種目","Format"),'<select name="format">'+options(["doubles","singles","practice"].map(f=>[f,sessionFormat(f)]),"doubles")+'</select>')}
       ${sessionField(txt("定員（全員）","Total players"),'<input type="number" name="capacity" value="4" min="1" max="100" required>')}
-      ${sessionField(txt("確定済みの仲間","Already filled"),'<input type="number" name="reserved" value="0" min="0" max="100" required aria-describedby="filled-help">')}
+      ${sessionField(txt("確定済みの仲間","Already filled"),'<input type="number" name="reserved" value="0" min="0" max="100" required>')}
     </div>
+    <p class="meta">${txt("確定済みの仲間には自分を含めません。","“Already filled” counts your friends only.")}</p>
     <label class="checkLine"><input type="checkbox" name="reserveSelf">${txt("主催者も参加する（定員に含む）","I’m playing too (counts as one)")}</label>
     <div class="hostGrid">
       ${sessionField(txt("参加費（円／人）","Fee each (¥)"),'<input type="number" name="fee" value="0" min="0" max="100000" required>')}
@@ -96,26 +97,148 @@ function sessionCreatePage() {
       ${link(txt("仲間とリーグ戦を始める","Start a league with friends"),"league","link")}</div>
   </section>`;
 }
+// One location per invitation, shared by every court and time.
+function hostVenueFields(id,required=false) {
+  return `<div class="venueBlock">
+    <div class="venueSearch">
+      ${sessionField(txt("会場","Venue"),`<input name="venue" maxlength="80" ${required?"required":""}
+        placeholder="${txt("例：有明、Ariake または施設名を入力","Search Ariake, 有明 or enter a venue")}"
+        role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-venues">`)}
+      <div id="${id}-venues" role="listbox" aria-label="${txt("会場候補","Venue suggestions")}" hidden></div>
+    </div>
+    <div class="venueAccess" aria-live="polite" hidden>
+      <div><strong data-venue-name></strong><div data-venue-area></div></div>
+      <a target="_blank" rel="noopener" data-venue-map>${txt("経路を見る","Directions")}</a>
+    </div>
+    <details class="venueTravel">
+      <summary>${txt("会場が未定の場合は駅名・エリアを入力","Venue undecided? Use a station or area")}</summary>
+      <label class="field"><span></span><input name="station" maxlength="80" ${id==="game"?"required":""}></label>
+      <small class="meta" data-station-help hidden>${txt("入口やバスの経路に合わせて変更できます。","Change it if another station is easier for your entrance or bus route.")}</small>
+    </details>
+  </div>`;
+}
+function courtWard([ward,roman]) {
+  return txt(ward,roman[0].toUpperCase()+roman.slice(1)+" Ward");
+}
+function stationLabel(row) {
+  return row?.[4] ? txt(row[4]+"駅",row[5]+" Station") : "";
+}
+function sameStation(row,value) {
+  return row?.[4] && [row[4],row[5]].some(n=>areaKey(n)===areaKey(value));
+}
+function sessionPlace(venue,station) {
+  const row=directoryCourt(venue);
+  const place=row ? txt(row[2],row[3]+" ("+row[2]+")") : venue;
+  const stop=sameStation(row,station||"") ? stationLabel(row) : station;
+  return [...new Set([place,row && courtWard(row),station!==venue && stop].filter(Boolean))].join(" · ");
+}
+function bindHostVenue(form) {
+  const {venue,station,ward}=form.elements;
+  const block=venue.closest(".venueBlock"), list=block.querySelector('[role=listbox]');
+  const travel=block.querySelector("details"), access=block.querySelector(".venueAccess");
+  let active=-1, shown=[], current;
+  function close() {
+    list.hidden=true;
+    active=-1;
+    venue.setAttribute("aria-expanded","false");
+    venue.removeAttribute("aria-activedescendant");
+  }
+  function update(initial=false) {
+    const row=directoryCourt(venue.value);
+    if (initial || row!==current) {
+      // Keep a host's chosen entrance when restoring a draft. A new venue must
+      // never inherit a station from the previous directory selection.
+      if (!initial || !station.value || sameStation(row,station.value)) station.value=stationLabel(row);
+      current=row;
+      access.hidden=!row;
+      if (row) {
+        access.querySelector("[data-venue-area]").textContent=txt("エリア","Area")+" · "+courtWard(row);
+        access.querySelector("a").href="https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(row[0]+" "+row[2]);
+      } else {
+        access.querySelector("a").removeAttribute("href");
+        access.querySelector("[data-venue-name]").textContent="";
+        access.querySelector("[data-venue-area]").textContent="";
+      }
+    }
+    if (row) access.querySelector("[data-venue-name]").textContent=areaKey(venue.value)===areaKey(row[2]) ? row[3] : row[2];
+    const typed=!!venue.value.trim();
+    const label=row ? txt("最寄り駅の候補（変更可）","Suggested nearest station") : txt("駅名・エリア","Station or area");
+    travel.querySelector("span").textContent=label;
+    travel.querySelector("summary").hidden=!!row;
+    travel.querySelector("[data-station-help]").hidden=!row;
+    travel.querySelector("summary").textContent=typed ? txt("駅名・エリアを追加","Add a station or area") :
+      txt("会場が未定の場合は駅名・エリアを入力","Venue undecided? Use a station or area");
+    travel.open=!!(row || station.value || (typed && !shown.length) || station.required);
+    station.placeholder=row ? txt("駅名を入力","Enter a station") : txt("例：用賀","e.g. Yoga");
+  }
+  function suggest(browse=false) {
+    close();
+    const query=areaKey(venue.value);
+    if (!query && !ward?.value && !browse) { shown=[]; return; }
+    shown=tokyoCourts.filter(([w,r,ja,en])=>(!ward?.value || w===ward.value) &&
+      [ja,en,w,r].some(n=>areaKey(n).includes(query)));
+    if (!shown.length || directoryCourt(venue.value)) return;
+    list.innerHTML=shown.map((row,i)=>`<div role="option" id="${list.id}-${i}" aria-selected="false" data-choice="${i}">
+      <strong>${esc(txt(row[2],row[3]))}</strong><small>${esc(courtWard(row))} · ${esc(txt(row[3],row[2]))}</small></div>`).join("");
+    list.hidden=false;
+    venue.setAttribute("aria-expanded","true");
+  }
+  function select(i) {
+    venue.value=shown[i][2];
+    venue.dispatchEvent(new Event("input",{bubbles:true}));
+    close();
+  }
+  venue.addEventListener("input",()=>{suggest();update();});
+  venue.addEventListener("change",()=>{update();close();});
+  venue.addEventListener("focus",()=>{if (venue.value || ward?.value) suggest();});
+  venue.addEventListener("blur",close);
+  list.addEventListener("mousedown",e=>e.preventDefault());
+  list.addEventListener("click",e=>{
+    const choice=e.target.closest("[data-choice]");
+    if (choice) select(Number(choice.dataset.choice));
+  });
+  venue.addEventListener("keydown",e=>{
+    if (e.isComposing || e.keyCode===229) return;
+    if (e.key==="Escape" && !list.hidden) {e.preventDefault();e.stopPropagation();close();return;}
+    if (e.key==="Enter" && !list.hidden) {
+      e.preventDefault();
+      if (active>=0 || shown.length===1) select(Math.max(active,0));
+      else close();
+      return;
+    }
+    if (!["ArrowDown","ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    if (list.hidden) suggest(true);
+    if (list.hidden) return;
+    if (active>=0) list.children[active].setAttribute("aria-selected","false");
+    active=e.key==="ArrowDown" ? (active+1)%shown.length : active<=0 ? shown.length-1 : active-1;
+    const item=list.children[active];
+    item.setAttribute("aria-selected","true");
+    venue.setAttribute("aria-activedescendant",item.id);
+    item.scrollIntoView({block:"nearest"});
+  });
+  ward?.addEventListener("change",()=>{venue.focus();});
+  update(true);
+}
 function hostForm(repeat=false) {
   return `<form id="session-create" class="stack" novalidate autocomplete="off">
     <div class="hostBasics stack">
+      ${hostVenueFields("session")}
       <div class="hostGrid">
         ${sessionField(txt("開催日","Date"),'<input type="date" name="date" min="'+tokyoToday()+'" value="'+hostDefaults().date+'" required>')}
-        ${sessionField(txt("最寄り駅・エリア","Station or area"),'<input name="station" maxlength="80" placeholder="'+txt("例：用賀","e.g. Yoga")+'">')}
+        ${repeat ? "" : hostBookingStatus()}
+      </div>
+    </div>
+    <div id="session-fields" class="stack">${sessionSlotForm()}</div>
+    <div class="actions">${sessionAction("add-slot",txt("コート・時間帯を追加","Add another court or time"))}</div>
+    <div class="hostBasics stack">
+      <div class="hostGrid">
         ${sessionField(txt("主催者名","Host name"),'<input name="hostName" required maxlength="40">')}
         ${sessionField(txt("公開範囲","Audience"),'<select name="visibility">'+options([["unlisted",txt("リンク限定","Link only")],["public",txt("一般公開","Public")]],"unlisted")+'</select>')}
       </div>
       <p class="hostPrivacy meta" role="status"></p>
       <label class="checkLine"><input type="checkbox" name="waitlist" checked>${txt("満員になったらキャンセル待ちを受け付ける","Allow a waitlist when full")}</label>
     </div>
-    <p id="filled-help" class="meta">${txt("確定済みの仲間には自分を含めません。","“Already filled” counts your friends only.")}</p>
-    <div id="session-fields" class="stack">${sessionSlotForm()}</div>
-    <div class="actions">${sessionAction("add-slot",txt("コート・時間帯を追加","Add another court or time"))}</div>
-    <div class="hostGrid">
-      ${repeat ? "" : hostBookingStatus()}
-      ${sessionField(txt("会場","Venue"),'<input name="venue" list="session-directory" maxlength="80" placeholder="'+txt("未定なら駅名のみ","Optional if TBD")+'">')}
-    </div>
-    <datalist id="session-directory">${courtOptions("")}</datalist>
     <details class="hostExtras" ${repeat ? "open" : ""}><summary>${txt("募集名・集合場所・会場検索（任意）","Title, meeting details and venue search (optional)")}</summary>
       <div class="stack">
         ${sessionField(txt("区で会場候補を絞る","Filter venue suggestions by ward"),'<select data-session-ward name="ward">'+options([["",txt("東京23区すべて","All 23 Tokyo wards")],...[...new Map(tokyoCourts.map(([n,r])=>[n,r]))].map(([n,r])=>[n,txt(n,r+" · "+n)])],"")+'</select>')}
@@ -170,8 +293,8 @@ async function openHostEditor(editor) {
       restoreHostFields(form,draft.values);
       restoreHostSlots(form,draft.slots);
       form.querySelector(".hostExtras").open=draft.expanded;
-      form.querySelector("#session-directory").innerHTML=courtOptions(form.elements.ward.value);
     }
+    bindHostVenue(form);
     refreshHostPreview(form,false);
   } catch {
     if (editor.isConnected) editor.innerHTML=meta(txt("入力画面を開けませんでした。","Unable to open the form."))+sessionAction("retry-form",txt("再試行","Retry"));
@@ -183,6 +306,8 @@ function repeatSession(s) {
   const form=$("#session-create");
   form.dataset.key=crypto.randomUUID();
   fillRepeat(form,s,["title","station","venue","hostName","meeting"]);
+  if (automaticSessionTitle(s.title,s.venue)) form.elements.title.value="";
+  bindHostVenue(form);
   // The repeat API currently accepts only link-only invitations.
   form.elements.visibility.value="unlisted";
   form.elements.visibility.disabled=true;
@@ -192,7 +317,9 @@ function repeatSession(s) {
   refreshHostPreview(form,false);
 }
 function hostPayload(values,slots) {
-  const station=values.station.trim(), venue=values.venue.trim() || station;
+  const row=directoryCourt(values.venue);
+  const station=sameStation(row,values.station) ? row[4]+"駅" : values.station.trim();
+  const venue=row?.[2] || values.venue.trim() || station;
   const format=slots.length===1 ? sessionFormat(slots[0].format) : txt("テニス","Tennis");
   const title=values.title.trim() || (venue ? venue+" · "+format : format).slice(0,80);
   return {title,venue,station,date:values.date,hostName:values.hostName.trim(),meeting:values.meeting.trim(),
@@ -226,6 +353,9 @@ function refreshHostPreview(form, save=true) {
   const lines=p.slots.map((slot,i)=>{
     const count=hostCount(slot), output=fields[i].querySelector("output");
     if (output.textContent!==count) output.textContent=count;
+    const help=fields[i].querySelector(".meta");
+    help.id="filled-help-"+i;
+    fields[i].elements.reserved.setAttribute("aria-describedby",help.id);
     fields[i].querySelector("legend span").textContent=fields.length>1 ? i+1 : "";
     const start=Date.parse(p.date+"T"+slot.hour+":00+09:00");
     const when=Number.isFinite(start) && slot.duration>0 && slot.duration<=720 ?
@@ -237,7 +367,7 @@ function refreshHostPreview(form, save=true) {
   });
   form.querySelector("[data-session-action=add-slot]").disabled=fields.length>=40;
   form.querySelector(".hostSummary").innerHTML=`<strong>${isPublic ? txt("一般公開","Public") : txt("リンク限定","Link only")} · ${p.waitlist ? txt("キャンセル待ちあり","Waitlist on") : txt("キャンセル待ちなし","No waitlist")}</strong>
-    <div>${esc(p.title)} · ${esc(p.hostName)}<br>${esc(p.date)} · ${esc([p.station!==p.venue && p.station,p.venue].filter(Boolean).join(" · "))} · ${p.booked ? txt("確保済み","Booked") : txt("未確保","Court pending")}</div>
+    <div>${esc(p.title)} · ${esc(p.hostName)}<br>${esc(p.date)} · ${esc(sessionPlace(p.venue,p.station))} · ${p.booked ? txt("確保済み","Booked") : txt("未確保","Court pending")}</div>
     ${lines.join("")}${p.meeting ? "<p>"+esc(p.meeting)+"</p>" : ""}`;
   return p;
 }
@@ -263,7 +393,7 @@ function clearHostError(form) {
   form.querySelector(".hostError").textContent="";
 }
 function hostProblem(p,now=Date.now()) {
-  if (!p.venue) return ["station",txt("駅名・エリアまたは会場を入力してください。","Enter a station, area or venue.")];
+  if (!p.venue) return ["venue",txt("駅名・エリアまたは会場を入力してください。","Enter a station, area or venue.")];
   if (!p.hostName) return ["hostName",txt("表示名を入力してください。","Enter a host name.")];
   const prior=[];
   for (const [i,slot] of p.slots.entries()) {
@@ -285,8 +415,6 @@ function updateHostForm(event) {
   const form=event.target.form;
   if (form?.id!=="session-create") return;
   clearHostError(form);
-  if (event.target.matches("[data-session-ward]"))
-    form.querySelector("#session-directory").innerHTML=courtOptions(event.target.value);
   refreshHostPreview(form);
 }
 document.addEventListener("input",updateHostForm);
@@ -355,7 +483,7 @@ function editSessionLocation(el) {
   if (!s.host || s.cancelled) return;
   block(txt("会場とコートを変更","Update venue and courts"),`
     <form id="session-location" class="stack">
-      ${sessionField(txt("会場","Venue"),'<input name="venue" required maxlength="80" value="'+esc(s.venue)+'">')}
+      ${hostVenueFields("edit",true)}
       ${hostBookingStatus(s.booked?"booked":"pending")}
       ${s.slots.map(slot=>sessionField(timeRange(slot.start,slot.end)+" · "+txt("コート","Court"),
         '<input name="court" maxlength="60" placeholder="TBD" value="'+esc(slot.court)+'">')).join("")}
@@ -363,16 +491,21 @@ function editSessionLocation(el) {
       <p role="alert"></p><button type="submit" class="btn primary">${txt("変更を保存","Save changes")}</button>
     </form>`);
   const form=$("#session-location");
+  form.elements.venue.value=s.venue;
+  form.elements.station.value=s.station || "";
+  bindHostVenue(form);
   form.onsubmit=async event=>{
     event.preventDefault();
     if (el.dataset.saving || !el.isConnected) return;
-    const data=new FormData(form),button=form.querySelector("button");
+    const data=new FormData(form),button=form.querySelector("button[type=submit]");
     el.dataset.saving="1";
     ++sessionVersion;
     button.disabled=true;
     try {
+      const row=directoryCourt(data.get("venue"));
       const updated=await liveFetch("sessions/"+s.id+"/location",{
-        venue:data.get("venue").trim(),booked:data.get("courtStatus")==="booked",
+        station:sameStation(row,data.get("station")) ? row[4]+"駅" : data.get("station").trim(),
+        venue:row?.[2] || data.get("venue").trim(),booked:data.get("courtStatus")==="booked",
         courts:data.getAll("court").map((court,i)=>court.trim() || (s.slots.length===1?"TBD":"TBD "+(i+1))),
       });
       if (el.isConnected) drawCourtSession(el,updated);
@@ -576,7 +709,7 @@ function drawCourtSession(el,s) {
     if (s.host) el.querySelector(".sessionInfo").after(share);
     else el.querySelector(".sessionManage").before(share);
   }
-  const info=heading(esc(s.title),meta(dayLabel(s.date)+" · "+esc([s.station!==s.venue && s.station,s.venue].filter(Boolean).join(" · "))+" · "+txt("主催","Host")+" "+esc(s.hostName)))+
+  const info=heading(esc(s.title),meta(dayLabel(s.date)+" · "+esc(sessionPlace(s.venue,s.station))+" · "+txt("主催","Host")+" "+esc(s.hostName)))+
     meta([isPublic ? txt("一般公開","Public") : txt("リンク限定","Link only"),
       s.booked ? txt("コート確保済","Court booked") : txt("コート未定","Court pending"),
       s.waitlist===false ? txt("キャンセル待ちなし","No waitlist") : txt("キャンセル待ちあり","Waitlist on")].join(" · "))+

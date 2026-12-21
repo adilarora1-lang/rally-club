@@ -26,7 +26,7 @@ const tokyoAreas = [
   ["赤羽", "Akabane"], ["上野", "Ueno"], ["浅草", "Asakusa"], ["秋葉原", "Akihabara"],
   ["東京", "Tokyo", "Tōkyō"], ["銀座", "Ginza"], ["新橋", "Shimbashi", "Shinbashi"],
   ["田町", "Tamachi"], ["五反田", "Gotanda"], ["大井町", "Oimachi", "Ōimachi"],
-  ["蒲田", "Kamata"], ["豊洲", "Toyosu"], ["有明", "Ariake"], ["お台場", "Odaiba"],
+  ["蒲田", "Kamata"], ["豊洲", "Toyosu"], ["有明", "Ariake"], ["有明テニスの森", "Ariake Tennis no Mori", "Ariake-tennis-no-mori"], ["お台場", "Odaiba"],
   ["東雲", "Shinonome"], ["葛西", "Kasai"], ["西葛西", "Nishi-kasai"],
   ["北千住", "Kita-senju"], ["錦糸町", "Kinshicho", "Kinshichō"],
 ];
@@ -45,6 +45,13 @@ for (const [ja,en,...other] of tokyoWards) {
   tokyoAreas.push([ja,en,...other,ja.endsWith("区") ? ja : ja+"区",en+"-ku",en+" Ward"]);
 }
 
+// Link both station spellings without changing a player's saved areas.
+for (const [,,,,ja,en] of tokyoCourts) {
+  if (!ja) continue;
+  const existing=tokyoAreas.find(names=>names[0]===ja);
+  if (!existing) tokyoAreas.push([ja,en]);
+  else if (!existing.includes(en)) existing.push(en);
+}
 // Keep the v21 key format for unknown areas and for reading existing plans.
 function areaKey(name) {
   return name.normalize("NFKC").toLowerCase().replace(/\s+/g, "").replace(/(駅|station)$/u, "");
@@ -90,22 +97,24 @@ function publicPlaceFilter(query) {
 
 // The venue picker saves the Japanese name. Search exact directory entries
 // by either label or their ward, without expanding private player preferences.
-const venueNames = new Map();
-for (const [ward, , ja, en] of tokyoCourts) {
-  for (const name of [ja, en]) {
-    const key = areaKey(name);
-    const labels = venueNames.get(key) || new Set();
-    labels.add(ward).add(ja).add(en);
-    venueNames.set(key, labels);
+const directoryByName = new Map();
+for (const row of tokyoCourts) {
+  for (const name of row.slice(2,4)) {
+    const key=areaKey(name);
+    // Ambiguous names must never fill another facility's details.
+    directoryByName.set(key,directoryByName.has(key) && directoryByName.get(key)!==row ? null : row);
   }
+}
+function directoryCourt(name) {
+  return directoryByName.get(areaKey(name || ""));
 }
 function publicAreaFilter(query) {
   const matches = publicPlaceFilter(query);
   return value => {
     if (!value) return false;
     if (matches(value)) return true;
-    const names = venueNames.get(areaKey(value));
-    return !!names && [...names].some(matches);
+    const row=directoryCourt(value);
+    return !!row && [row[0],row[2],row[3]].some(matches);
   };
 }
 
@@ -137,4 +146,11 @@ function publicSessionMatches(item, params) {
   if (!area) return true;
   const matches = publicAreaFilter(area);
   return [item.station,item.venue,item.court].some(value=>value && matches(value));
+}
+
+
+// Preserve custom invitation titles when copying a session or moving it.
+function automaticSessionTitle(title,venue) {
+  return ["Tennis","Singles","Doubles","Practice","テニス","シングルス","ダブルス","練習"]
+    .some(label=>title===venue+" · "+label);
 }

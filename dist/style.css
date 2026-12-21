@@ -1033,13 +1033,23 @@ button svg {
 .bookingList summary {padding:12px 0;cursor:pointer}
 
 /* Keep the host form independent of finder, profile and review grids. */
+.venueBlock,.venueSearch {min-width:0}
+.venueBlock [hidden] {display:none!important}
+.venueSearch {position:relative}
+.venueSearch [role=listbox] {position:absolute;z-index:5;left:0;right:0;top:100%;background:white;border:1px solid var(--line);border-radius:10px;max-height:min(32vh,17rem);overflow:auto;overscroll-behavior:contain;box-shadow:0 8px 20px #123f321c}
+.venueSearch [role=option] {display:grid;gap:2px;padding:10px 12px;cursor:pointer;overflow-wrap:anywhere}
+.venueSearch [role=option]+[role=option] {border-top:1px solid var(--line)}
+.venueSearch [role=option]:hover,.venueSearch [aria-selected=true] {background:var(--lime);color:var(--green)}
+.venueAccess {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;overflow-wrap:anywhere;color:var(--green)}
+.venueAccess a {display:flex;align-items:center;flex:none;min-height:44px;text-decoration:underline}
+.venueTravel summary {padding:10px 0;cursor:pointer;font-weight:600;color:var(--green)}
+.venueTravel summary,.venueAccess {font-size:.92rem}
 .hostPage {max-width:52rem;margin-inline:auto}
 #session-create .hostGrid .field {align-content:end}
 #session-create input[type=checkbox] {accent-color:var(--green)}
 #session-create[inert] {opacity:.75}
 #session-create .hostGrid .hostIssue {font-size:.84rem}
 @media(min-width:820px) {
-  #session-create .hostBasics .hostGrid {grid-template-columns:repeat(4,minmax(0,1fr))}
   #session-create .sessionSlot .hostGrid:first-of-type {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 

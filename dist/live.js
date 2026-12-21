@@ -213,7 +213,7 @@ function listingStart(g) {
 function publicGameRow(g) {
   const start = listingStart(g);
   const time = g.end || g.duration ? timeRange(start,g.end || start+g.duration*60000) : g.hour;
-  const place = [...new Set([g.station,g.venue,g.court].filter(Boolean))].map(esc).join(" · ");
+  const place = [sessionPlace(g.venue,g.station),g.court].filter(Boolean).map(esc).join(" · ");
   const format = sessionFormat(g.format);
   const open = g.remaining>0;
   const status = open ? txt("残り"+g.remaining+"人",g.remaining+(g.remaining===1?" spot left":" spots left")) :

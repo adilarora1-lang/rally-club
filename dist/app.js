@@ -1043,10 +1043,10 @@ document.addEventListener("change", e => {
   if (e.target.id === "court-ward")
     e.target.form.querySelector("#court-options").innerHTML = courtOptions(e.target.value);
 });
-function eventFields() {
+function eventFields(game=false) {
   const wards = [...new Map(tokyoCourts.map(([name, roman]) => [name, roman])).entries()];
-  return `<label class="field">${txt("区で施設を絞る","Filter venues by ward")}<select id="court-ward"><option value="">${txt("東京23区すべて","All 23 Tokyo wards")}</option>${wards.map(([n,r])=>'<option value="'+esc(n)+'">'+esc(lang==="ja"?n:r+' · '+n)+'</option>').join("")}</select></label><div class="grid2"><label class="field">${txt("施設・コート名", "Venue or court name")}<input name="venue" list="court-options" maxlength="80" placeholder="${txt("候補から選択、または施設名を入力","Choose or type a venue")}"><datalist id="court-options">${courtOptions("")}</datalist></label><label class="field">${txt("コート番号", "Court number")}<input name="court" maxlength="30"></label></div>
-  <small><a href="https://tennisnavi.jp/place/tokyo/" target="_blank" rel="noopener">${txt("施設一覧の出典：テニスナビ","Venue directory · Tennis Navi")}</a></small><label class="field">${txt("住所・集合場所", "Address or meeting point")}<input name="meeting" maxlength="160"></label>
+  const facility=game ? sessionField(txt("コート番号","Court number"),'<input name="court" maxlength="30">') : `<label class="field">${txt("区で施設を絞る","Filter venues by ward")}<select id="court-ward"><option value="">${txt("東京23区すべて","All 23 Tokyo wards")}</option>${wards.map(([n,r])=>'<option value="'+esc(n)+'">'+esc(lang==="ja"?n:r+' · '+n)+'</option>').join("")}</select></label><div class="grid2"><label class="field">${txt("施設・コート名", "Venue or court name")}<input name="venue" list="court-options" maxlength="80" placeholder="${txt("候補から選択、または施設名を入力","Choose or type a venue")}"><datalist id="court-options">${courtOptions("")}</datalist></label><label class="field">${txt("コート番号", "Court number")}<input name="court" maxlength="30"></label></div>`;
+  return facility+`<small><a href="https://tennisnavi.jp/place/tokyo/" target="_blank" rel="noopener">${txt("施設一覧の出典：テニスナビ","Venue directory · Tennis Navi")}</a></small><label class="field">${txt("住所・集合場所", "Address or meeting point")}<input name="meeting" maxlength="160"></label>
   <label class="field">${txt("当日の内容・持ち物など", "Event details and what to bring")}<textarea name="details" maxlength="500" rows="3"></textarea></label>`;
 }
 function eventInfo(event) {
@@ -1080,9 +1080,8 @@ function postGame(source, demo=false) {
   if (!source && !demo) return closeAndGo("session/new");
   block(
     source ? txt("ゲームを再募集", "Repeat game") : txt("募集のデモ", "Practice game"),
-    '<form id="gameform" class="stack"><div class="grid2">' +
+    '<form id="gameform" class="stack">' + hostVenueFields("game") + '<div class="grid2">' +
       [
-        ["station", txt("最寄り駅", "Station"), "text", ""],
         [
           "date",
           txt("開催日", "Date"),
@@ -1108,7 +1107,7 @@ function postGame(source, demo=false) {
         )
         .join("") +
       "</div>" +
-      eventFields() +
+      eventFields(true) +
       livePostFields() +
       '<div class="grid2"><label class="field">' +
       txt("種目", "Format") +
@@ -1148,6 +1147,7 @@ function postGame(source, demo=false) {
     fillRepeat(form, {...source,level:tennisLevel(source.level)}, ["station","hour","fee","venue","court","meeting","details","hostName","duration","format","level","open"]);
     form.elements.scope.value = source.visibility === "public" ? "public" : "live";
   }
+  bindHostVenue($("#gameform"));
   syncPostFields();
 }
 function gameDetail(id) {
