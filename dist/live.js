@@ -213,7 +213,7 @@ function listingStart(g) {
 function publicGameRow(g) {
   const start = listingStart(g);
   const time = g.end || g.duration ? timeRange(start,g.end || start+g.duration*60000) : g.hour;
-  const place = [sessionPlace(g.venue,g.station),g.court].filter(Boolean).map(esc).join(" · ");
+  const place = [sessionPlace(g.venue,publicStation(g)),g.court].filter(Boolean).map(esc).join(" · ");
   const format = sessionFormat(g.format);
   const open = g.remaining>0;
   const status = open ? txt("残り"+g.remaining+"人",g.remaining+(g.remaining===1?" spot left":" spots left")) :
@@ -263,12 +263,12 @@ function nearestAlternatives(items, params) {
   // Prefer a single change to the search. Rank by shared area and time,
   // without claiming a physical distance between stations.
   const dates=params.getAll("date");
-  const area=params.get("area"), matches=area && publicAreaFilter(area);
+  const area=params.get("area"), matches=area && publicLocationFilter(area);
   const [from,until]=publicTimeBounds(params.get("when"));
   const levels=publicLevelRange(params);
   const score=g=>{
     const changes=[];
-    if (matches && ![g.station,g.venue,g.court].some(n=>n && matches(n))) changes.push("area");
+    if (matches && !matches(g)) changes.push("area");
     if (dates.length && !dates.includes(g.date)) changes.push("date");
     if (g.hour<from || g.hour>=until) changes.push("when");
     if (params.get("format") && params.get("format")!==g.format) changes.push("format");

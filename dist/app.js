@@ -958,7 +958,71 @@ function play() {
       <div id="finder-demos">${demos}</div>
     </details>`;
 }
+// Build the bilingual search index once, independently of the UI language.
+// Choosing a station or ward keeps its suffix so the search stays specific.
+let finderLocations;
+function finderKey(term) {
+  return term.normalize("NFKC").toLowerCase().replace(/ō/g,"o").replace(/ū/g,"u").replace(/[\s-]/g,"");
+}
+function finderSuggestions(value) {
+  const query=finderKey(value);
+  if (!query) return [];
+  if (!finderLocations) {
+    finderLocations=[];
+    function add(kind,ja,en,aliases=[]) {
+      const keys=[...new Set([ja,en,...aliases].map(finderKey))];
+      finderLocations.push({kind,ja:ja.trim(),en,keys});
+    }
+    for (const [ja,en,...aliases] of tokyoWards)
+      add("area",ja.endsWith("区")?ja:ja+"区",en+" Ward",[ja,en,en+"-ku",...aliases]);
+    const stops=new Map();
+    for (const [,,ja,en,stop,roman] of tokyoCourts) {
+      add("venue",ja,en);
+      if (stop) stops.set(stop,roman);
+    }
+    for (const [ja,en,...aliases] of tokyoNeighborhoods) add("area",ja,en,aliases);
+    // Common alternatives hosts may enter instead of a facility's default.
+    for (const [ja,en] of [...tokyoWards,...tokyoNeighborhoods]) {
+      if (["新宿","中野","世田谷","板橋","有明","東京","原宿","上野","池袋"].includes(ja) && !stops.has(ja)) stops.set(ja,en);
+    }
+    for (const [ja,en] of stops) {
+      const aliases=areaKeys(ja).filter(key=>!/(ward|区|-ku)$/.test(key));
+      const full=aliases.map(key=>key+(/[a-z]$/i.test(key)?" Station":"駅"));
+      add("station",ja+"駅",en+" Station",[ja,en,...aliases,...full]);
+    }
+  }
+  const matches=[];
+  for (const option of finderLocations) {
+    const rank=Math.min(...option.keys.map(key=>key===query?0:key.startsWith(query)?1:key.includes(query)?2:3));
+    if (rank<3) matches.push({option,rank});
+  }
+  return matches.sort((a,b)=>a.rank-b.rank).slice(0,12).map(m=>m.option);
+}
+function bindFinderLocation() {
+  const input=$("#finder-location"), list=$("#finder-areas");
+  if (!input) return;
+  const labels={venue:txt("会場","Venue"),area:txt("エリア","Area"),station:txt("最寄り駅","Station")};
+  const close=bindLocationPicker(input,list,suggest,select,true);
+  let shown=[];
+  function suggest() {
+    close();
+    shown=finderSuggestions(input.value);
+    if (!shown.length) return;
+    list.innerHTML=shown.map(({kind,ja,en},i)=>`<div role="option" id="finder-place-${i}" aria-selected="false" data-kind="${kind}" data-choice="${i}">
+      <strong>${esc(txt(ja,en))}</strong><small>${labels[kind]} · ${esc(txt(en,ja))}</small></div>`).join("");
+    list.hidden=false;
+    list.scrollTop=0;
+    input.setAttribute("aria-expanded","true");
+  }
+  function select(index) {
+    const {ja,en}=shown[index];
+    input.value=txt(ja,en);
+    close();
+  }
+  input.addEventListener("input",suggest);
+}
 function mountFinderExtras() {
+  bindFinderLocation();
   const root = $("#player-discovery");
   if (!root || typeof mountPlayerDiscovery!=="function") return;
   Promise.resolve().then(()=>root.isConnected && mountPlayerDiscovery(root)).then(()=>{
@@ -982,6 +1046,7 @@ function updateFinder() {
   // Refresh the game results without discarding another module's draft or active request.
   const {search,demos} = finderContent();
   $("#finder-search").innerHTML = search;
+  bindFinderLocation();
   $("#finder-demos").innerHTML = demos;
   loadPublicGames();
 }
@@ -1000,8 +1065,15 @@ function finderContent() {
   const search = `
     <form id="filters" class="card pad stack">
       <div class="chips">${choices.map(([key,label,active])=>`<button type="button" class="chip ${active?"on":""}" aria-pressed="${!!active}" data-a="quickdate" data-v="${key}">${label}</button>`).join("")}</div>
+      <div class="venueSearch">
+        <label class="field">${txt("会場・エリア・最寄り駅","Venue, area or nearest station")}
+          <input id="finder-location" name="area" type="search" role="combobox" autocomplete="off" aria-autocomplete="list"
+            aria-expanded="false" aria-controls="finder-areas" enterkeyhint="search" value="${esc(area)}"
+            placeholder="${txt("例：有明、Koto、用賀駅","Try Ariake, 江東区 or Yoga Station")}">
+        </label>
+        <div id="finder-areas" role="listbox" aria-label="${txt("場所の候補","Location suggestions")}" hidden></div>
+      </div>
       <div class="filterGrid">
-        <label class="field">${txt("駅・エリア","Station or area")}<input name="area" list="finder-areas" placeholder="${txt("例：用賀","e.g. Yoga")}" value="${esc(area)}"><datalist id="finder-areas">${areaOptions()}</datalist></label>
         <label class="field">${txt("レベル","Level")}<select name="level">${options([all,...levelOptions().map(([n,label])=>[n,txt(label,"Level "+n)])],level)}</select></label>
         <label class="field">${txt("レベルの幅","Level range")}<select name="flex">${options([["0",txt("同じレベル","Exact")],["1","±1"],["2","±2"]],flex||"0")}</select></label>
         <label class="field">${txt("種目","Format")}<select name="format">${options([all,["practice",sessionFormat("practice")],["singles",fmt("singles")],["doubles",fmt("doubles")]],format)}</select></label>

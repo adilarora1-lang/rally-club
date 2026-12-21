@@ -132,17 +132,51 @@ function sessionPlace(venue,station) {
   const stop=sameStation(row,station||"") ? stationLabel(row) : station;
   return [...new Set([place,row && courtWard(row),station!==venue && stop].filter(Boolean))].join(" · ");
 }
+// The host chooses a facility. In the finder Enter can also submit the
+// original free text, even when a single suggestion is visible.
+function bindLocationPicker(input,list,suggest,select,freeText=false) {
+  let active=-1;
+  function close() {
+    list.hidden=true;
+    active=-1;
+    input.setAttribute("aria-expanded","false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  input.addEventListener("blur",close);
+  list.addEventListener("mousedown",e=>e.preventDefault());
+  list.addEventListener("click",e=>{
+    const choice=e.target.closest("[data-choice]");
+    if (choice) select(Number(choice.dataset.choice));
+  });
+  input.addEventListener("keydown",e=>{
+    if (e.isComposing || e.keyCode===229) return;
+    if (e.key==="Escape" && !list.hidden) {e.preventDefault();e.stopPropagation();close();return;}
+    if (e.key==="Enter" && !list.hidden) {
+      if (active<0 && freeText) {close();return;}
+      e.preventDefault();
+      if (active>=0 || list.children.length===1) select(Math.max(active,0));
+      else close();
+      return;
+    }
+    if (!["ArrowDown","ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    if (list.hidden) suggest(true);
+    if (list.hidden) return;
+    if (active>=0) list.children[active].setAttribute("aria-selected","false");
+    active=e.key==="ArrowDown" ? (active+1)%list.children.length : active<=0 ? list.children.length-1 : active-1;
+    const item=list.children[active];
+    item.setAttribute("aria-selected","true");
+    input.setAttribute("aria-activedescendant",item.id);
+    item.scrollIntoView({block:"nearest"});
+  });
+  return close;
+}
 function bindHostVenue(form) {
   const {venue,station,ward}=form.elements;
   const block=venue.closest(".venueBlock"), list=block.querySelector('[role=listbox]');
   const travel=block.querySelector("details"), access=block.querySelector(".venueAccess");
-  let active=-1, shown=[], current;
-  function close() {
-    list.hidden=true;
-    active=-1;
-    venue.setAttribute("aria-expanded","false");
-    venue.removeAttribute("aria-activedescendant");
-  }
+  let shown=[], current;
+  const close=bindLocationPicker(venue,list,suggest,select);
   function update(initial=false) {
     const row=directoryCourt(venue.value);
     if (initial || row!==current) {
@@ -191,32 +225,6 @@ function bindHostVenue(form) {
   venue.addEventListener("input",()=>{suggest();update();});
   venue.addEventListener("change",()=>{update();close();});
   venue.addEventListener("focus",()=>{if (venue.value || ward?.value) suggest();});
-  venue.addEventListener("blur",close);
-  list.addEventListener("mousedown",e=>e.preventDefault());
-  list.addEventListener("click",e=>{
-    const choice=e.target.closest("[data-choice]");
-    if (choice) select(Number(choice.dataset.choice));
-  });
-  venue.addEventListener("keydown",e=>{
-    if (e.isComposing || e.keyCode===229) return;
-    if (e.key==="Escape" && !list.hidden) {e.preventDefault();e.stopPropagation();close();return;}
-    if (e.key==="Enter" && !list.hidden) {
-      e.preventDefault();
-      if (active>=0 || shown.length===1) select(Math.max(active,0));
-      else close();
-      return;
-    }
-    if (!["ArrowDown","ArrowUp"].includes(e.key)) return;
-    e.preventDefault();
-    if (list.hidden) suggest(true);
-    if (list.hidden) return;
-    if (active>=0) list.children[active].setAttribute("aria-selected","false");
-    active=e.key==="ArrowDown" ? (active+1)%shown.length : active<=0 ? shown.length-1 : active-1;
-    const item=list.children[active];
-    item.setAttribute("aria-selected","true");
-    venue.setAttribute("aria-activedescendant",item.id);
-    item.scrollIntoView({block:"nearest"});
-  });
   ward?.addEventListener("change",()=>{venue.focus();});
   update(true);
 }

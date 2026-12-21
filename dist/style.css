@@ -1196,7 +1196,10 @@ button svg {
 #finder-home-count:empty { display:none }
 #home-filter-summary { display:flex; gap:14px; align-items:center; flex-wrap:wrap; overflow-wrap:anywhere }
 #home-filter-summary:empty { display:none }
-#filters .filterGrid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+#filters .filterGrid { grid-template-columns:repeat(5,minmax(0,1fr)) }
+#finder-location { min-height:44px; font-size:1rem }
+#finder-areas { max-width:34rem }
+#finder-areas small { font-weight:500 }
 #filters .finder-tools { display:flex; gap:10px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap }
 #filters .finder-tools>.primary { min-width:9rem }
 .finder-levels { flex:auto; min-width:0 }
@@ -1224,6 +1227,7 @@ button svg {
 #public-games .gameEmpty .link,.finder-directory .link { padding-block:10px }
 @media (max-width:720px) {
   #filters .filterGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #filters .filterGrid .field:nth-child(3) { grid-column:1/-1 }
   #filters .finder-tools>.primary { min-width:0 }
   #filters .finder-tools .finder-levels[open] { flex-basis:100% }
   .finder-row { display:block }

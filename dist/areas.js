@@ -3,7 +3,7 @@
 // Explicit Tokyo names only. Each row is one place, never a proximity rule.
 // The first two entries supply the bilingual suggestions. Include common alternate
 // readings here so ambiguous short names don't get expanded by fuzzy matching.
-const tokyoAreas = [
+const tokyoNeighborhoods = [
   ["用賀", "Yoga", "Yōga", "Youga", "ようが", "ヨウガ", "ヨーガ"],
   ["上用賀", "Kamiyoga", "Kami-Yoga", "Kamiyōga", "かみようが"],
   ["二子玉川", "Futako-Tamagawa", "ふたこたまがわ"],
@@ -26,10 +26,11 @@ const tokyoAreas = [
   ["赤羽", "Akabane"], ["上野", "Ueno"], ["浅草", "Asakusa"], ["秋葉原", "Akihabara"],
   ["東京", "Tokyo", "Tōkyō"], ["銀座", "Ginza"], ["新橋", "Shimbashi", "Shinbashi"],
   ["田町", "Tamachi"], ["五反田", "Gotanda"], ["大井町", "Oimachi", "Ōimachi"],
-  ["蒲田", "Kamata"], ["豊洲", "Toyosu"], ["有明", "Ariake"], ["有明テニスの森", "Ariake Tennis no Mori", "Ariake-tennis-no-mori"], ["お台場", "Odaiba"],
+  ["蒲田", "Kamata"], ["豊洲", "Toyosu"], ["有明", "Ariake"], ["お台場", "Odaiba"],
   ["東雲", "Shinonome"], ["葛西", "Kasai"], ["西葛西", "Nishi-kasai"],
   ["北千住", "Kita-senju"], ["錦糸町", "Kinshicho", "Kinshichō"],
 ];
+const tokyoAreas = [...tokyoNeighborhoods, ["有明テニスの森", "Ariake Tennis no Mori", "Ariake-tennis-no-mori"]];
 const tokyoWards = [
   ["世田谷", "Setagaya"], ["練馬", "Nerima"], ["杉並", "Suginami"],
   ["大田", "Ota", "Ōta"], ["江東", "Koto", "Kōtō"], ["足立", "Adachi"],
@@ -118,6 +119,41 @@ function publicAreaFilter(query) {
   };
 }
 
+// Only use fields that are public on this listing. In particular, a released
+// spare has no host station. Its public venue can still supply a directory stop.
+function publicStation(item) {
+  if (item.station && item.station !== item.venue) return item.station;
+  const stop = directoryCourt(item.venue)?.[4];
+  return stop ? stop+"駅" : "";
+}
+function publicLocationFilter(query) {
+  const location = query.normalize("NFKC").trim().replace(/ō/gi,"o").replace(/ū/gi,"u");
+  const stationOnly = /(?:駅|station)$/i.test(location);
+  const matches = publicPlaceFilter(location);
+  const wardOnly = /(?:区|ward|-ku)$/i.test(location) && areaIndex.has(areaKey(location));
+  const venue = !stationOnly && directoryCourt(location);
+  const partial = !areaIndex.has(areaKey(location)) && !venue && !stationOnly;
+  return item => {
+    const row = directoryCourt(item.venue);
+    if (row && venue) return row === venue;
+    if (wardOnly) {
+      if (row) return matches(row[0]);
+      return [item.venue,item.station,item.court].some(value=>value && !/(?:駅|station)$/i.test(value) && matches(value));
+    }
+    const stop = publicStation(item);
+    if (stationOnly) {
+      // Some legacy invitations contain "用賀駅 · …" as their only location.
+      if (stop) return !/(?:区|ward|-ku)$/i.test(stop.trim()) && matches(stop);
+      return !!item.venue && /駅|\bstation\b/i.test(item.venue) && matches(item.venue);
+    }
+    if (matches(stop) || (row && [row[0],row[2],row[3]].some(matches))) return true;
+    // Pressing Search without picking a suggestion should also work for
+    // partial names in the other language, including a host-selected stop.
+    if (partial && stop && areaIndex.get(areaKey(stop))?.some(matches)) return true;
+    return matches(item.venue || "") || matches(item.court || "");
+  };
+}
+
 // Both Worker and browser use Tokyo wall times from the public listing.
 // Visibility, capacity and waitlist eligibility are checked by the caller.
 function publicLevelRange(params) {
@@ -143,9 +179,7 @@ function publicSessionMatches(item, params) {
   if (format && item.format !== format) return false;
   if (item.hour < start || item.hour >= end) return false;
   if (params.get("level") && item.level && !publicLevelRange(params).includes(tennisLevel(String(item.level)))) return false;
-  if (!area) return true;
-  const matches = publicAreaFilter(area);
-  return [item.station,item.venue,item.court].some(value=>value && matches(value));
+  return !area || publicLocationFilter(area)(item);
 }
 
 
