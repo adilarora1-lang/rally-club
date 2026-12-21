@@ -136,7 +136,7 @@ const discoveryDay = 86400000;
 const discoveryJST = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, 16);
 function discoveryPlan(v, now) {
   const area = string(v.area, 40, true).normalize("NFKC");
-  const key = area.toLowerCase().replace(/\s+/g, "").replace(/(駅|station)$/u, "");
+  const [key] = areaKeys(area);
   if (!/^[\p{L}\p{M} .・ー'-]{1,40}$/u.test(area) || !/\p{L}/u.test(key) ||
       !["any", "singles", "doubles"].includes(v.preference) ||
       !["all", "friends", "off"].includes(v.audience) ||
@@ -163,16 +163,18 @@ function discoveryPlan(v, now) {
 
 // Reuse the same consent check for search, invitation creation, inbox and replies.
 // A new revision prevents stale invitations reappearing after an opt-out.
-const discoveryPairs = `WITH pairs AS (
+// Match v21 keys on both sides without rewriting anyone's saved plan. Guard
+// the caller's key too in case a concurrent save changed the matching area.
+const discoveryPairs = `WITH locations AS (SELECT value FROM json_each(?)), pairs AS (
   SELECT a.player AS me, a.revision AS mine, b.revision AS theirs,
     p.id, p.name, p.level, a.windows AS myTimes, b.windows AS theirTimes,
     CASE WHEN a.preference='any' THEN b.preference ELSE a.preference END AS preference,
     coalesce(f.accepted,0) AS friend
   FROM player_discovery a JOIN player_profiles self ON self.id=a.player AND self.listed=1
-  JOIN player_discovery b ON b.area_key=a.area_key AND b.player<>a.player
+  JOIN player_discovery b ON b.area_key IN (SELECT value FROM locations) AND b.player<>a.player
   JOIN player_profiles p ON p.id=b.player AND p.listed=1
   LEFT JOIN friendships f ON f.low=min(a.player,b.player) AND f.high=max(a.player,b.player)
-  WHERE a.player=? AND a.audience<>'off' AND b.audience<>'off'
+  WHERE a.player=? AND a.area_key IN (SELECT value FROM locations) AND a.audience<>'off' AND b.audience<>'off'
     AND ((a.audience='all' AND b.audience='all') OR f.accepted=1)
     AND (a.preference='any' OR b.preference='any' OR a.preference=b.preference)
     AND abs(CAST(self.level AS INTEGER)-CAST(p.level AS INTEGER))<=min(a.tolerance,b.tolerance)
@@ -197,11 +199,12 @@ const discoveryInbox = discoveryPairs + `, inbox AS (
   WHERE i.starts>? AND i.status IN ('pending','accepted','declined')
 )`;
 
-async function discoveryGames(db, owner, player, now) {
+async function discoveryGames(db, owner, player, now, area) {
+  if (!area) return [];
   const account = "account:" + await digest(owner);
-  const { results } = await db.prepare(`SELECT g.id,g.event,
+  const results = await gameRows(db, `SELECT g.id,g.event,g.starts,
       g.capacity-(SELECT count(*) FROM bookings WHERE game=g.id) AS remaining
-    FROM games g JOIN player_discovery a ON a.player=? AND a.alerts=1
+    FROM games g JOIN player_discovery a ON a.player=? AND a.alerts=1 AND a.area=?
     JOIN player_profiles p ON p.id=a.player AND p.listed=1
     WHERE g.visibility='public' AND g.cancelled=0 AND g.starts>? AND g.starts<?
       AND g.host<>? AND NOT EXISTS (SELECT 1 FROM bookings WHERE game=g.id AND guest=?)
@@ -210,18 +213,39 @@ async function discoveryGames(db, owner, player, now) {
       AND abs(p.level - CASE json_extract(g.event,'$.level')
         WHEN 'beginner' THEN 3 WHEN 'intermediate' THEN 5 WHEN 'advanced' THEN 7
         ELSE json_extract(g.event,'$.level') END)<=a.tolerance
-      AND (instr(lower(replace(json_extract(g.event,'$.station'),' ','')),a.area_key)>0
-        OR instr(lower(replace(json_extract(g.event,'$.venue'),' ','')),a.area_key)>0)
       AND EXISTS (SELECT 1 FROM json_each(a.windows) w
         WHERE json_extract(w.value,'$.day') IN (json_extract(g.event,'$.date'),strftime('%w',json_extract(g.event,'$.date')))
         AND json_extract(w.value,'$.from')<=json_extract(g.event,'$.hour')
         AND g.starts + json_extract(g.event,'$.duration')*60000 <=
           unixepoch(json_extract(g.event,'$.date')||'T'||json_extract(w.value,'$.until')||':00+09:00')*1000)
-    ORDER BY g.starts,g.id LIMIT 10`).bind(player, now, now + 28 * discoveryDay, account, account).all();
-  return results.map(({id, event, remaining}) => {
-    const {station, date, hour, format, level, booked, fee} = JSON.parse(event);
-    return {id, station, date, hour, format, level, booked, fee, remaining};
+    `, [player, area, now, now + 28 * discoveryDay, account, account], area, 10);
+  const games = results.map(({id,event,remaining}) => {
+    const {station, venue, court, date, hour, duration, format, level, booked, fee} = JSON.parse(event);
+    return {id, station, venue, court, date, hour, duration, format, level, booked, fee, remaining};
   });
+  const plan = await db.prepare(`SELECT a.windows,a.preference,a.tolerance,p.level
+    FROM player_discovery a JOIN player_profiles p ON p.id=a.player
+    WHERE a.player=? AND a.area=? AND a.alerts=1 AND p.listed=1`).bind(player,area).first();
+  if (!plan) return [];
+  const slots = await publicSessionSlots(db, now, account);
+  return matchingSessionAlerts(games,slots,{...plan,area,windows:JSON.parse(plan.windows)},now);
+}
+
+// Whitelist the same display fields for both kinds of public listing. An alert
+// directs the player to the public session and never to a private spare link.
+function matchingSessionAlerts(games,slots,plan,now) {
+  const params = new URLSearchParams({area:plan.area,level:plan.level,flex:String(plan.tolerance)});
+  if (plan.preference!=="any") params.set("format",plan.preference);
+  const items = games.slice();
+  for (const s of slots) {
+    if (s.remaining<=0 || s.start<=now || s.start>=now+28*discoveryDay || !publicSessionMatches(s,params)) continue;
+    const weekday = String(new Date(s.date+"T00:00:00Z").getUTCDay());
+    if (!plan.windows.some(w=>(w.day===weekday || w.day===s.date) && w.from<=s.hour &&
+        s.end<=Date.parse(s.date+"T"+w.until+":00+09:00"))) continue;
+    const {id,slot,station,venue,court,date,hour,duration,format,level,booked,fee,remaining} = s;
+    items.push({session:true,id,slot,station,venue,court,date,hour,duration,format,level,booked,fee,remaining});
+  }
+  return items.sort((a,b)=>(a.date+a.hour).localeCompare(b.date+b.hour)).slice(0,10);
 }
 
 async function playerDiscoveryAPI(request, db, owner) {
@@ -232,14 +256,16 @@ async function playerDiscoveryAPI(request, db, owner) {
     if (reading) return reply({ signedIn: false });
     fail("sign_in", 401);
   }
-  const me = await db.prepare("SELECT id,listed,level FROM player_profiles WHERE owner=?").bind(owner).first();
+  const me = await db.prepare(`SELECT p.id,p.listed,p.level,d.area FROM player_profiles p
+    LEFT JOIN player_discovery d ON d.player=p.id WHERE p.owner=?`).bind(owner).first();
   if (!me?.listed) {
     if (reading) return reply({ signedIn: true, eligible: false });
     fail("public_profile", 403);
   }
   const now = Date.now(), current = discoveryJST(now), self = me.id;
+  const keys = JSON.stringify(me.area ? areaKeys(me.area) : []);
   if (reading && url.searchParams.get("alerts")==="1")
-    return reply({games:await discoveryGames(db,owner,self,now)});
+    return reply({games:await discoveryGames(db,owner,self,now,me.area)});
   const days = Array.from({length:28}, (_,i) => discoveryJST(now + i * discoveryDay).slice(0,10));
   const v = reading ? {} : await readBody(request);
   const {action, id} = v;
@@ -248,12 +274,12 @@ async function playerDiscoveryAPI(request, db, owner) {
     await db.prepare(`INSERT INTO player_discovery(player,revision,area,area_key,preference,tolerance,windows,audience,alerts)
       SELECT id,?,?,?,?,?,?,?,? FROM player_profiles WHERE id=? AND listed=1
       ON CONFLICT(player) DO UPDATE SET
-        revision=CASE WHEN area_key=excluded.area_key AND preference=excluded.preference
+        revision=CASE WHEN area_key IN (SELECT value FROM json_each(?)) AND preference=excluded.preference
           AND tolerance=excluded.tolerance AND windows=excluded.windows AND audience=excluded.audience
           THEN revision ELSE excluded.revision END,
         area=excluded.area,area_key=excluded.area_key,preference=excluded.preference,
         tolerance=excluded.tolerance,windows=excluded.windows,audience=excluded.audience,alerts=excluded.alerts`)
-      .bind(crypto.randomUUID(), ...plan, self).run();
+      .bind(crypto.randomUUID(), ...plan, self, JSON.stringify(areaKeys(plan[0]))).run();
   } else if (action === "off") {
     await db.prepare("DELETE FROM player_discovery WHERE player=?").bind(self).run();
   } else if (action === "alerts" && typeof v.alerts === "boolean") {
@@ -281,7 +307,7 @@ async function playerDiscoveryAPI(request, db, owner) {
                 AND ((i.sender_revision=h.mine AND i.recipient_revision=h.theirs)
                   OR (i.sender_revision=h.theirs AND i.recipient_revision=h.mine)))))
         LIMIT 1 RETURNING id`)
-        .bind(self, JSON.stringify([date]), current, crypto.randomUUID(), now, id, v.starts, v.until,
+        .bind(keys, self, JSON.stringify([date]), current, crypto.randomUUID(), now, id, v.starts, v.until,
           now-discoveryDay, now-discoveryDay, now-discoveryDay, now-7*discoveryDay, current).first();
       if (!inserted) fail("invite_unavailable", 409);
     } else if (["accept","decline","cancel"].includes(action)) {
@@ -290,12 +316,12 @@ async function playerDiscoveryAPI(request, db, owner) {
         UPDATE hit_invites SET status=? WHERE id=? AND id IN
           (SELECT id FROM inbox WHERE (sent=0 AND status='pending' AND ?<>'cancel')
             OR (?='cancel' AND (status='accepted' OR (sent=1 AND status='pending'))))
-        RETURNING id`).bind(self, current, state, id, action, action).first();
+        RETURNING id`).bind(keys, self, current, state, id, action, action).first();
       if (!result) fail("invite_unavailable", 409);
     } else if (action === "mute") {
       await db.batch([
         db.prepare(discoveryPairs + ` INSERT OR IGNORE INTO discovery_mutes(player,muted)
-          SELECT me,id FROM pairs WHERE id=?`).bind(self,id),
+          SELECT me,id FROM pairs WHERE id=?`).bind(keys,self,id),
         db.prepare(`UPDATE hit_invites SET status='cancelled' WHERE status IN ('pending','accepted')
           AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))`).bind(self,id,id,self),
       ]);
@@ -312,7 +338,7 @@ async function playerDiscoveryAPI(request, db, owner) {
     people:[], inbox:[], games:[], today:days[0]};
   if (!plan) return reply(data);
   plan.windows = JSON.parse(plan.windows);
-  if (plan.alerts) data.games = await discoveryGames(db, owner, self, now);
+  if (plan.alerts) data.games = await discoveryGames(db, owner, self, now,plan.area);
   if (plan.audience === "off") return reply(data);
   if ((v.date && !days.includes(v.date)) || (v.level && !tennisLevel(v.level))) fail("invalid_filter");
   const query = string(v.q ?? "",40);
@@ -323,9 +349,9 @@ async function playerDiscoveryAPI(request, db, owner) {
       SELECT *,row_number() OVER (PARTITION BY id ORDER BY starts,until DESC) AS priority
       FROM hits WHERE instr(lower(name),lower(?))>0 AND (?='' OR level=?) AND friend>=? AND substr(starts,12)>=?
     ) WHERE priority=1 ORDER BY friend DESC, starts,name,id LIMIT 30`)
-    .bind(self, JSON.stringify(v.date ? [v.date] : days), current, query, v.level || "", v.level || "",
+    .bind(keys, self, JSON.stringify(v.date ? [v.date] : days), current, query, v.level || "", v.level || "",
       Number(v.friends === true), after).all()).results;
   data.inbox = (await db.prepare(discoveryInbox + ` SELECT * FROM inbox
-    WHERE status<>'declined' OR sent=1 ORDER BY starts,id`).bind(self,current).all()).results;
+    WHERE status<>'declined' OR sent=1 ORDER BY starts,id`).bind(keys,self,current).all()).results;
   return reply(data);
 }

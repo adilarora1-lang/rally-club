@@ -1,10 +1,12 @@
-// Slot definitions are immutable after publication. A queue's insertion order
+// Times and capacities are immutable after publication. A queue's insertion order
 // decides which waitlisted players have first refusal when places open up.
 function sessionDetails(v) {
   const title = string(v.title, 80, true), venue = string(v.venue, 80, true);
   const meeting = string(v.meeting || "", 160), hostName = string(v.hostName, 40, true);
   if (!uuid.test(v.requestKey) || !Array.isArray(v.slots) || !v.slots.length || v.slots.length > 40) fail("invalid_session");
   if (v.booked !== undefined && typeof v.booked !== "boolean") fail("invalid_session");
+  const station=string(v.station??"",80), visibility=v.visibility??"unlisted", waitlist=v.waitlist??true;
+  if(!["unlisted","public"].includes(visibility) || typeof waitlist!=="boolean") fail("invalid_session");
   const slots = v.slots.map(s => {
     if (!s || (s.format !== undefined && !["doubles","singles","practice"].includes(s.format)) ||
         (s.reserveSelf !== undefined && typeof s.reserveSelf !== "boolean")) fail("invalid_session");
@@ -17,18 +19,25 @@ function sessionDetails(v) {
         !Number.isInteger(s.fee) || s.fee < 0 || s.fee > 100000 ||
         (s.level !== "" && !tennisLevel(s.level))) fail("invalid_session");
     if (start <= Date.now()) fail("past_game");
-    return {court,format:s.format || "practice",hour:s.hour,start,end:start+s.duration*60000,capacity:s.capacity,fee:s.fee,level:tennisLevel(s.level)};
+    const reserved=s.reserved??0;
+    if(!Number.isInteger(reserved) || reserved<0 || reserved>=s.capacity ||
+      reserved+Number(!!s.reserveSelf)>s.capacity) fail("invalid_session");
+    return {reserved,court,format:s.format || "practice",hour:s.hour,start,end:start+s.duration*60000,capacity:s.capacity,fee:s.fee,level:tennisLevel(s.level)};
   });
-  if (slots.some((s,i) => slots.slice(0,i).some(o => o.court.toLowerCase() === s.court.toLowerCase() && overlapsSlot(s,o)))) fail("court_conflict");
+  checkCourts(slots);
   const own=slots.filter((_,i)=>v.slots[i].reserveSelf);
   if (own.some((s,i)=>own.slice(0,i).some(other=>overlapsSlot(s,other)))) fail("overlap_or_closed",409);
-  return {title,venue,meeting,hostName,date:v.date,slots};
+  return {title,venue,station,visibility,waitlist,meeting,hostName,date:v.date,slots};
 }
 function overlapsSlot(a,b) { return a.start < b.end && b.start < a.end; }
 
-async function sessionView(db, row, who, guest, signedIn) {
+async function sessionView(db, row, who, guest, signedIn, env) {
   const d = JSON.parse(row.details);
   const {results} = await db.prepare("SELECT slot,player,name,confirmed,seq,offer_until FROM court_entries WHERE session=? ORDER BY seq").bind(row.id).all();
+  const line = lineEnabled(env) && !row.cancelled;
+  const prefs = line ? (await db.prepare(`SELECT l.entry,l.status FROM line_waitlist l
+    JOIN court_entries e ON e.seq=l.entry WHERE e.session=? AND e.player=? AND l.recipient IS NOT NULL`)
+    .bind(row.id,who).all()).results : [];
   const host = row.host === who;
   const spare=host && await db.prepare("SELECT slot,token FROM spare_places WHERE session=?").bind(row.id).first();
   const slots = d.slots.map((slot,i) => {
@@ -39,58 +48,76 @@ async function sessionView(db, row, who, guest, signedIn) {
       status:e.confirmed ? "confirmed" : e.offer_until && !row.cancelled ? "offered" : "waiting",
       position:!e.confirmed && !e.offer_until ? ++waiting : 0}));
     const own = states.find(e=>e.mine) || states.find(e=>e.fromBrowser);
-    return {...slot, id:i,offerUntil:own?.offerUntil,spareToken:spare?.slot===i ? spare.token : undefined, open:Math.max(0,slot.capacity-entries.length), waiting,
+    return {...slot, id:i,offerUntil:own?.offerUntil,spareToken:spare?.slot===i ? spare.token : undefined, open:Math.max(0,availableCapacity(slot)-entries.length), waiting,
       closed:slot.start<=Date.now(), entry:own?.entry, mine:own?.status || null, position:own?.position || 0,
       guestEntry:!!own?.fromBrowser,
+      ...(line && own?.mine && own.status!=="confirmed" ? {
+        lineAlert:prefs.find(p=>p.entry===own.entry)?.status || "off"
+      } : {}),
       ...(host ? {roster:states.map(({name,status,position,offerUntil})=>({name,status,position,offerUntil}))} : {})};
   });
-  const clips = await db.prepare("SELECT id,title,duration FROM videos WHERE session_id=? AND audience IN ('unlisted','public') ORDER BY created DESC").bind(row.id).all();
+  const clips = await db.prepare("SELECT id,title,duration FROM videos WHERE session_id=? AND (audience='public' OR (audience='unlisted' AND ?=1)) ORDER BY created DESC")
+    .bind(row.id,Number(d.visibility!=="public")).all();
   return {...d,slots,videos:clips.results,id:row.id,cancelled:!!row.cancelled,host,signedIn,guestHost:signedIn && row.host === guest};
 }
 
-async function courtSessionsAPI(r,db,who,guest,signedIn) {
+async function courtSessionsAPI(r,db,who,guest,signedIn,env) {
   const parts = new URL(r.url).pathname.split("/").slice(3);
   await settleOffers(db);
+  if(parts[0]==="public" && parts.length===1 && r.method==="GET")
+    return reply({items:await findPublicSessions(db,new URL(r.url).searchParams)});
   if (parts[0]==="spares") return spareAPI(r,db,who,guest,parts);
   if (!parts.length && r.method === "POST") {
     const v=await readBody(r, 24576), details=sessionDetails(v);
     await checkRepeat(db,who,v,true);
     details.booked = v.booked ?? false;
     const newId=crypto.randomUUID();
+    const owned=details.slots.filter((_,i)=>v.slots[i].reserveSelf);
+    const keys=bookingKeys(owned,who,guest);
     // A retry gets a fresh candidate ID that never lands in court_sessions,
     // so it cannot resurrect a host booking the organiser already cancelled.
     await db.batch([
-      db.prepare("INSERT INTO court_sessions(id,host,request_key,details) VALUES(?,?,?,?) ON CONFLICT(host,request_key) DO NOTHING")
-        .bind(newId,who,v.requestKey,JSON.stringify(details)),
+      db.prepare(`INSERT INTO court_sessions(id,host,request_key,details)
+        SELECT ?,?,?,? WHERE NOT ${clashesWithBooking} ON CONFLICT(host,request_key) DO NOTHING`)
+        .bind(newId,who,v.requestKey,JSON.stringify(details),...keys),
       db.prepare(`INSERT INTO court_entries(session,slot,player,name,confirmed)
         SELECT court_sessions.id,j.key,host,?,1 FROM court_sessions,json_each(?) j
         WHERE court_sessions.id=? AND json_extract(j.value,'$.reserveSelf')=1`)
         .bind(details.hostName,JSON.stringify(v.slots),newId),
     ]);
-    return reply(await db.prepare("SELECT id FROM court_sessions WHERE host=? AND request_key=?").bind(who,v.requestKey).first(),201);
+    const saved=await db.prepare("SELECT id FROM court_sessions WHERE host=? AND request_key=?").bind(who,v.requestKey).first();
+    if(!saved) fail("schedule_conflict",409);
+    return reply(saved,201);
   }
   const [id,action] = parts;
   if (!uuid.test(id || "") || parts.length>2) fail("not_found",404);
   const read = () => db.prepare("SELECT * FROM court_sessions WHERE id=?").bind(id).first();
   let row = await read();
   if (!row) fail("not_found",404);
-  if (r.method === "GET" && !action) return reply(await sessionView(db,row,who,guest,signedIn));
+  if (r.method === "GET" && !action) return reply(await sessionView(db,row,who,guest,signedIn,env));
   if (r.method !== "POST" || !action) fail("method",405);
   const v = await readBody(r);
-  if (action === "cancel") {
+  if(action==="location") {
+    await changeLocation(db,row,who,v);
+  } else if (action === "cancel") {
     if (row.host !== who) fail("forbidden",403);
     await db.batch([
       db.prepare("UPDATE court_sessions SET cancelled=1 WHERE id=? AND host=?").bind(id,who),
       db.prepare("DELETE FROM spare_places WHERE session=? AND EXISTS(SELECT 1 FROM court_sessions WHERE id=? AND cancelled=1)").bind(id,id),
+      db.prepare("DELETE FROM line_waitlist WHERE entry IN (SELECT seq FROM court_entries WHERE session=?)").bind(id),
       db.prepare("UPDATE court_entries SET offer_until=NULL WHERE session=? AND EXISTS(SELECT 1 FROM court_sessions WHERE id=? AND cancelled=1)").bind(id,id),
     ]);
   } else if (action === "claim-host") {
     if (!signedIn || row.host !== guest && row.host !== who) fail("forbidden",403);
     await db.prepare("UPDATE court_sessions SET host=?,request_key=? WHERE id=? AND host=?").bind(who,crypto.randomUUID(),id,guest).run();
   } else {
-    const slots=JSON.parse(row.details).slots, i=v.slot;
+    const details=JSON.parse(row.details), slots=details.slots, i=v.slot;
     if (!Number.isInteger(i) || !slots[i]) fail("invalid_session");
     const slot=slots[i], overlapSql=noClash(slots,slot);
+    const capacity=availableCapacity(slot), keys=bookingKeys([slot],who,guest,id);
+    if(action==="publish" && details.visibility==="public") fail("invalid_session");
+    if (action==="line-on" || action==="line-off")
+      return linePreference(env,id,who,slot,v,action);
     if (action==="publish" || action==="revoke") {
       await manageSpare(db,row,who,v,slot,action);
     } else if (action==="decline" || action==="leave") {
@@ -106,8 +133,9 @@ async function courtSessionsAPI(r,db,who,guest,signedIn) {
       if (!result.meta.changes && v.entry!==undefined) fail("no_offer",409);
     } else if (action === "claim") {
       if (!signedIn) fail("sign_in",401);
-      const result=await db.prepare("UPDATE court_entries SET player=? WHERE session=? AND slot=? AND player=? AND NOT EXISTS(" + overlapSql + ")")
-        .bind(who,id,i,guest,id,who,who).run();
+      const result=await db.prepare(`UPDATE court_entries SET player=? WHERE session=? AND slot=? AND player=?
+        AND NOT EXISTS(${overlapSql}) AND NOT ${clashesWithBooking}`)
+        .bind(who,id,i,guest,id,who,who,...keys).run();
       if (!result.meta.changes) fail("claim_conflict",409);
     } else if (action === "join" || action === "accept") {
       if (row.cancelled || slot.start<=Date.now()) fail("closed",409);
@@ -116,24 +144,33 @@ async function courtSessionsAPI(r,db,who,guest,signedIn) {
         // Membership, capacity and overlaps are evaluated in the same SQLite write.
         const [result]=await db.batch([db.prepare(`INSERT INTO court_entries(session,slot,player,name,confirmed)
           SELECT ?,?,?,?,(SELECT count(*) FROM court_entries WHERE session=? AND slot=?)<?
-          FROM court_sessions WHERE id=? AND cancelled=0 AND NOT EXISTS(` + overlapSql + ")")
-          .bind(id,i,who,name,id,i,slot.capacity,id,id,who,guest),
+          FROM court_sessions WHERE id=? AND cancelled=0 AND NOT EXISTS(${overlapSql})
+          AND (?=1 OR (SELECT count(*) FROM court_entries WHERE session=? AND slot=?)<?)
+          AND NOT ${clashesWithBooking}`)
+          .bind(id,i,who,name,id,i,capacity,id,id,who,guest,Number(details.waitlist!==false),id,i,capacity,...keys),
           db.prepare(`DELETE FROM spare_places WHERE session=? AND slot=?
             AND (SELECT count(*) FROM court_entries WHERE session=? AND slot=?)>=?`)
-            .bind(id,i,id,i,slot.capacity),
+            .bind(id,i,id,i,capacity),
         ]);
-        if (!result.meta.changes && !await db.prepare("SELECT 1 FROM court_entries WHERE session=? AND slot=? AND player=?").bind(id,i,who).first()) fail("overlap_or_closed",409);
+        if (!result.meta.changes && !await db.prepare("SELECT 1 FROM court_entries WHERE session=? AND slot=? AND player=?").bind(id,i,who).first()) {
+          await checkBusy(db,keys);
+          if(details.waitlist===false && (await db.prepare("SELECT count(*) AS n FROM court_entries WHERE session=? AND slot=?").bind(id,i).first()).n>=capacity)
+            fail("full",409);
+          fail("overlap_or_closed",409);
+        }
       } else {
-        const result=await db.prepare(`UPDATE court_entries SET confirmed=1,offer_until=NULL WHERE session=? AND slot=? AND player=? AND (? IS NULL OR seq=?)
+        const [result]=await db.batch([db.prepare(`UPDATE court_entries SET confirmed=1,offer_until=NULL WHERE session=? AND slot=? AND player=? AND (? IS NULL OR seq=?)
           AND EXISTS(SELECT 1 FROM court_sessions WHERE id=? AND cancelled=0)
-          AND confirmed=0 AND offer_until> ?`)
-          .bind(id,i,who,v.entry ?? null,v.entry ?? null,id,Date.now()).run();
-        if (!result.meta.changes) fail("no_offer",409);
+          AND confirmed=0 AND offer_until> ? AND NOT ${clashesWithBooking}`)
+          .bind(id,i,who,v.entry ?? null,v.entry ?? null,id,Date.now(),...keys),
+          db.prepare("DELETE FROM line_waitlist WHERE entry IN (SELECT seq FROM court_entries WHERE session=? AND slot=? AND player=? AND confirmed=1)").bind(id,i,who)
+        ]);
+        if (!result.meta.changes) { await checkBusy(db,keys); fail("no_offer",409); }
       }
     } else fail("not_found",404);
   }
   row=await read();
-  return reply(await sessionView(db,row,who,guest,signedIn));
+  return reply(await sessionView(db,row,who,guest,signedIn,env));
 }
 
 const offerWindow = 30 * 60 * 1000;
@@ -186,7 +223,7 @@ function promoteNext(db,id,i,slot) {
     WHERE confirmed=0 AND offer_until IS NULL AND seq IN
       (SELECT seq FROM court_entries WHERE session=? AND slot=? ORDER BY seq LIMIT ?)
     AND EXISTS(SELECT 1 FROM court_sessions WHERE id=? AND cancelled=0)`)
-    .bind(Math.min(Date.now()+offerWindow,slot.start),id,i,slot.capacity,id);
+    .bind(Math.min(Date.now()+offerWindow,slot.start),id,i,availableCapacity(slot),id);
 }
 
 function noClash(slots,slot) {
@@ -214,19 +251,12 @@ async function mySpareBookings(db,who,guest) {
 }
 
 async function listSpares(db,params) {
-  const dates=params.getAll("date").filter(Boolean);
-  const area=params.get("area")?.trim().toLowerCase(), level=params.get("level"),
-    format=params.get("format"), when=params.get("when");
   const rows=await db.prepare(`SELECT p.token,p.slot,s.details FROM spare_places p
     JOIN court_sessions s ON s.id=p.session WHERE s.cancelled=0
     AND json_extract(s.details,'$.slots['||p.slot||'].start')>?
     AND (SELECT count(*) FROM court_entries WHERE session=p.session AND slot=p.slot)
-      <json_extract(s.details,'$.slots['||p.slot||'].capacity')`).bind(Date.now()).all();
-  return rows.results.map(spareView).filter(p=>
-    (!dates.length || dates.includes(p.date)) && (!area || p.venue.toLowerCase().includes(area)) &&
-    (!level || !p.level || p.level===tennisLevel(level)) && (!format || p.format===format) &&
-    (when==="am" ? p.hour<"12:00" : when==="pm" ? p.hour>="12:00" : true)
-  ).sort((a,b)=>a.start-b.start);
+      <json_extract(s.details,'$.slots['||p.slot||'].capacity')-coalesce(json_extract(s.details,'$.slots['||p.slot||'].reserved'),0)`).bind(Date.now()).all();
+  return rows.results.map(spareView).filter(p=>publicSessionMatches(p,params)).sort((a,b)=>a.start-b.start);
 }
 
 async function spareAPI(r,db,who,guest,parts) {
@@ -247,12 +277,12 @@ async function spareAPI(r,db,who,guest,parts) {
         SELECT p.session,p.slot,?,?,1,p.token FROM spare_places p JOIN court_sessions s ON s.id=p.session
         WHERE p.token=? AND s.cancelled=0 AND s.host NOT IN (?,?)
         AND (SELECT count(*) FROM court_entries WHERE session=p.session AND slot=p.slot)<?
-        AND NOT EXISTS(${noClash(slots,slot)})`)
-        .bind(who,name,token,who,guest,slot.capacity,row.session,who,guest),
+        AND NOT EXISTS(${noClash(slots,slot)}) AND NOT ${clashesWithBooking}`)
+        .bind(who,name,token,who,guest,availableCapacity(slot),row.session,who,guest,...bookingKeys([slot],who,guest,row.session)),
       db.prepare(`DELETE FROM spare_places WHERE token=? AND EXISTS
         (SELECT 1 FROM court_entries WHERE spare_id=?)`).bind(token,token),
     ]);
-    if (!result.meta.changes) fail("overlap_or_closed",409);
+    if (!result.meta.changes) { await checkBusy(db,bookingKeys([slot],who,guest,row.session)); fail("overlap_or_closed",409); }
   } else if (action==="leave" || action==="claim") {
     const row=await db.prepare(`SELECT e.session,e.slot,s.details FROM court_entries e
       JOIN court_sessions s ON s.id=e.session WHERE e.spare_id=? AND e.player=?`)
@@ -262,8 +292,8 @@ async function spareAPI(r,db,who,guest,parts) {
     if (action==="claim") {
       if (who===guest) fail("sign_in",401);
       const result=await db.prepare(`UPDATE court_entries SET player=?
-        WHERE spare_id=? AND player=? AND NOT EXISTS(${noClash(slots,slot)})`)
-        .bind(who,token,guest,row.session,who,who).run();
+        WHERE spare_id=? AND player=? AND NOT EXISTS(${noClash(slots,slot)}) AND NOT ${clashesWithBooking}`)
+        .bind(who,token,guest,row.session,who,who,...bookingKeys([slot],who,guest,row.session)).run();
       if (!result.meta.changes) fail("claim_conflict",409);
     } else {
       if (slot.start<=Date.now()) fail("closed",409);
@@ -297,7 +327,7 @@ async function manageSpare(db,row,who,v,slot,action) {
     SELECT ?,id,? FROM court_sessions WHERE id=? AND host=? AND cancelled=0
     AND (SELECT count(*) FROM court_entries WHERE session=? AND slot=?)<?
     ON CONFLICT(session) DO NOTHING`)
-    .bind(crypto.randomUUID(),v.slot,row.id,who,row.id,v.slot,slot.capacity),
+    .bind(crypto.randomUUID(),v.slot,row.id,who,row.id,v.slot,availableCapacity(slot)),
   ]);
   if (!result.meta.changes) fail("closed",409);
 }

@@ -139,6 +139,29 @@ async function snapshot(db, id, who, guest, signedIn) {
     roster,
   };
 }
+// Apply the same Unicode matching to old and new game text. Read in ordered
+// batches until the requested page is full, retaining the last visible cursor.
+async function gameRows(db, select, bindings, area, limit) {
+  const matches = area && publicAreaFilter(area);
+  const size = matches ? 128 : limit;
+  const items = [];
+  let cursor;
+  for (;;) {
+    const after = cursor ? " AND (g.starts,g.id)>(?,?)" : "";
+    const { results } = await db.prepare(select + after + " ORDER BY g.starts,g.id LIMIT ?")
+      .bind(...bindings, ...(cursor ? [cursor.starts,cursor.id] : []), size).all();
+    for (const row of results) {
+      if (matches) {
+        const game = JSON.parse(row.event);
+        if (!matches(game.station) && !matches(game.venue || "") && !matches(game.court || "")) continue;
+      }
+      items.push(row);
+      if (items.length === limit) return items;
+    }
+    if (results.length < size) return items;
+    cursor = results.at(-1);
+  }
+}
 async function discover(db, params) {
   const conditions = ["visibility='public'", "cancelled=0", "starts>?", "remaining>0"];
   const values = [Date.now()];
@@ -153,18 +176,17 @@ async function discover(db, params) {
     values.push(...dates);
   }
   if (params.get("level")) {
-    const n = tennisLevel(params.get("level"));
-    if (!n) fail("invalid_level");
-    const alias = Object.keys(legacyLevels).find((k) => legacyLevels[k] === n);
-    conditions.push("json_extract(event,'$.level') IN (?,?)");
-    values.push(n, alias || n);
+    const levels = publicLevelRange(params);
+    if (!levels.length) fail("invalid_level");
+    const aliases = Object.keys(legacyLevels).filter(k => levels.includes(legacyLevels[k]));
+    conditions.push("json_extract(event,'$.level') IN (SELECT value FROM json_each(?))");
+    values.push(JSON.stringify([...levels,...aliases]));
   }
-  if (params.get("area")?.trim()) {
-    conditions.push("instr(lower(json_extract(event,'$.station') || ' ' || json_extract(event,'$.venue')),lower(?))>0");
-    values.push(params.get("area").trim());
+  if (params.get("when")) {
+    const [from,until] = publicTimeBounds(params.get("when"));
+    conditions.push("json_extract(event,'$.hour')>=? AND json_extract(event,'$.hour')<?");
+    values.push(from,until);
   }
-  if (["am", "pm"].includes(params.get("when")))
-    conditions.push(params.get("when") === "am" ? "json_extract(event,'$.hour')<'12:00'" : "json_extract(event,'$.hour')>='12:00'");
   if (params.has("after")) {
     const [time, id] = params.get("after").split(",");
     if (!/^\d{1,16}$/.test(time) || !uuid.test(id)) fail("invalid_cursor");
@@ -172,13 +194,12 @@ async function discover(db, params) {
     values.push(Number(time), id);
   }
   const limit = params.get("preview") === "1" ? 3 : 30;
-  const { results } = await db.prepare(`SELECT id,event,starts,
-      capacity-(SELECT COUNT(*) FROM bookings WHERE game=games.id) AS remaining
-      FROM games WHERE ${conditions.join(" AND ")} ORDER BY starts,id LIMIT ?`)
-    .bind(...values, limit + 1).all();
+  const results = await gameRows(db, `SELECT id,event,starts,
+      capacity-(SELECT COUNT(*) FROM bookings WHERE game=g.id) AS remaining
+      FROM games g WHERE ${conditions.join(" AND ")}`, values, params.get("area")?.trim(), limit + 1);
   const items = results.slice(0, limit).map(({ id, event, remaining }) => {
-    const { station, date, hour, format, level, booked, fee } = JSON.parse(event);
-    return { id, station, date, hour, format, level, booked, fee, remaining };
+    const { station, venue, court, date, hour, duration, format, level, booked, fee } = JSON.parse(event);
+    return { id, station, venue, court, date, hour, duration, format, level, booked, fee, remaining };
   });
   const last = results[limit - 1];
   return { items, next: results.length > limit ? last.starts + "," + last.id : null };
@@ -211,7 +232,7 @@ async function personalGames(db, who, guest) {
       if (!host && !e) return [];
       const mine = !e ? null : e.confirmed ? "confirmed" : e.offerUntil && !row.cancelled ? "offered" : "waiting";
       return [{...slot,id,mine,offerUntil:e?.offerUntil,entry:e?.entry,guestEntry:!!e?.browser,
-        position:mine === "waiting" && !row.cancelled && slot.start>Date.now() ? e.ahead-slot.capacity+1 : 0}];
+        position:mine === "waiting" && !row.cancelled && slot.start>Date.now() ? e.ahead-availableCapacity(slot)+1 : 0}];
     }).sort((a,b) => a.start-b.start);
     if (!slots.length) continue;
     const next = slots.find(s => s.end > Date.now()) || slots.at(-1);
@@ -236,20 +257,25 @@ async function checkRepeat(db, who, v, session = false) {
   const source = await db.prepare(query).bind(v.repeatOf).first();
   if (source?.host !== who) fail("forbidden",403);
 }
-async function claimGame(db, id, who, guest) {
+async function claimGame(db, id, who, guest, before) {
+  const keys=bookingKeys([{start:before.starts,end:before.starts+before.duration*60000}],who,who,id);
   // Transfer the host first so a player who already joined from another device
   // cannot keep a seat in their own game. Collapse duplicate RSVPs atomically.
-  await db.batch([
+  const [, ,moved]=await db.batch([
     db.prepare(`UPDATE games SET host=?, request_key=CASE WHEN EXISTS(
       SELECT 1 FROM games AS other WHERE other.host=? AND other.request_key=games.request_key
     ) THEN ? ELSE request_key END WHERE id=? AND host=?`)
       .bind(who, who, crypto.randomUUID(), id, guest),
     db.prepare(`DELETE FROM bookings WHERE game=? AND guest IN (?,?)
       AND EXISTS(SELECT 1 FROM games WHERE id=? AND host=?)`).bind(id, who, guest, id, who),
-    db.prepare(`UPDATE OR IGNORE bookings SET guest=? WHERE game=? AND guest=?`).bind(who, id, guest),
+    db.prepare(`UPDATE OR IGNORE bookings SET guest=? WHERE game=? AND guest=?
+      AND NOT ${clashesWithBooking}`).bind(who, id, guest,...keys),
     db.prepare(`DELETE FROM bookings WHERE game=? AND guest=?
       AND EXISTS(SELECT 1 FROM bookings WHERE game=? AND guest=?)`).bind(id, guest, id, who),
   ]);
+  if(!moved.meta.changes && !before.joined &&
+    await db.prepare("SELECT 1 FROM bookings WHERE guest=? AND game=?").bind(guest,id).first())
+    await checkBusy(db,keys);
 }
 export async function gamesAPI(r, env) {
   try {
@@ -275,7 +301,7 @@ export async function gamesAPI(r, env) {
     else if (path === "/api/circles") result = await circlesAPI(r,db,account,who);
     else if (path === "/api/sessions" || path.startsWith("/api/sessions/")) {
       if (method === "POST" && !account && !cookie) fail("cookies_required",403);
-      result = await courtSessionsAPI(r,db,who,guest,!!account);
+      result = await courtSessionsAPI(r,db,who,guest,!!account,env);
     }
     else if (path === "/api/games/mine" && method === "GET")
       result = reply(account || cookie ? await personalGames(db, who, guest) : { items: [] });
@@ -319,19 +345,22 @@ export async function gamesAPI(r, env) {
         if (act === "claim") {
           if (!account) fail("sign_in", 401);
           const before = await view(id);
-          if (before.claimable) await claimGame(db, id, who, guest);
+          if (before.claimable) await claimGame(db, id, who, guest,before);
           const after = await view(id);
           if (!after.joined && !after.isHost) fail("forbidden", 403);
           result = reply(after);
           return result;
         }
+        let keys;
         if (act === "join") {
           const name = string(v.name, 40, true);
+          const {starts,duration}=await view(id);
+          keys=bookingKeys([{start:starts,end:starts+duration*60000}],who,guest,id);
           await db
             .prepare(
-              "INSERT INTO bookings(game,guest,name) SELECT id,?,? FROM games WHERE id=? AND host NOT IN (?,?) AND NOT EXISTS(SELECT 1 FROM bookings WHERE game=games.id AND guest=?) AND cancelled=0 AND starts>? AND (SELECT COUNT(*) FROM bookings WHERE game=games.id)<capacity ON CONFLICT(game,guest) DO NOTHING",
+              `INSERT INTO bookings(game,guest,name) SELECT id,?,? FROM games WHERE id=? AND host NOT IN (?,?) AND NOT EXISTS(SELECT 1 FROM bookings WHERE game=games.id AND guest=?) AND cancelled=0 AND starts>? AND (SELECT COUNT(*) FROM bookings WHERE game=games.id)<capacity AND NOT ${clashesWithBooking} ON CONFLICT(game,guest) DO NOTHING`,
             )
-            .bind(who, name, id, who, guest, guest, Date.now())
+            .bind(who, name, id, who, guest, guest, Date.now(),...keys)
             .run();
         } else if (act === "leave")
           await db
@@ -346,6 +375,8 @@ export async function gamesAPI(r, env) {
           if (!res.meta.changes) fail("forbidden", 403);
         }
         const data = await view(id);
+        if (act==="join" && !data.joined && !data.claimable && !data.isHost && !data.cancelled && !data.closed)
+          await checkBusy(db,keys);
         if (act === "join" && !data.joined)
           fail(
             data.claimable ? "claim_first" : data.isHost

@@ -1,13 +1,25 @@
 export default {
   async scheduled(_event,env) {
-    await settleOffers(env.DB);
+    await lineTick(env);
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (/^\/api\/profiles(?:\/|$)/.test(pathname)) return profilesAPI(request,env);
     if (/^\/api\/leagues(?:\/|$)/.test(pathname)) return leaguesAPI(request,env);
     if (/^\/api\/videos(?:\/|$)/.test(pathname)) return videosAPI(request,env);
-    if (pathname.startsWith("/api/")) return gamesAPI(request, env);
+    if (pathname.startsWith("/api/")) {
+      const hook=pathname==="/api/line/webhook";
+      if(pathname==="/api/line/tick")return lineEndpoint(request,env,pathname);
+      const result=hook?await lineEndpoint(request,env,pathname):await gamesAPI(request,env);
+      // An immediate cancellation or decline works even without a scheduled tick.
+      if(result.ok && lineEnabled(env) &&
+         (hook || pathname.startsWith("/api/sessions/") || pathname==="/api/games/mine")){
+        const send=dispatchLine(env).catch(()=>console.warn("LINE dispatch unavailable"));
+        if(ctx?.waitUntil)ctx.waitUntil(send);
+        else await send;
+      }
+      return result;
+    }
     if (!["GET", "HEAD"].includes(request.method))
       return new Response(null, { status: 405 });
     const asset = files[pathname === "/" ? "/index.html" : pathname];
