@@ -141,8 +141,7 @@ async function snapshot(db, id, who, guest, signedIn) {
 }
 // Apply the same Unicode matching to old and new game text. Read in ordered
 // batches until the requested page is full, retaining the last visible cursor.
-async function gameRows(db, select, bindings, area, limit) {
-  const matches = area && publicAreaFilter(area);
+async function gameRows(db, select, bindings, matches, limit) {
   const size = matches ? 128 : limit;
   const items = [];
   let cursor;
@@ -151,10 +150,7 @@ async function gameRows(db, select, bindings, area, limit) {
     const { results } = await db.prepare(select + after + " ORDER BY g.starts,g.id LIMIT ?")
       .bind(...bindings, ...(cursor ? [cursor.starts,cursor.id] : []), size).all();
     for (const row of results) {
-      if (matches) {
-        const game = JSON.parse(row.event);
-        if (!matches(game.station) && !matches(game.venue || "") && !matches(game.court || "")) continue;
-      }
+      if (matches && !matches(JSON.parse(row.event))) continue;
       items.push(row);
       if (items.length === limit) return items;
     }
@@ -194,9 +190,10 @@ async function discover(db, params) {
     values.push(Number(time), id);
   }
   const limit = params.get("preview") === "1" ? 3 : 30;
+  const area = params.get("area")?.trim();
   const results = await gameRows(db, `SELECT id,event,starts,
       capacity-(SELECT COUNT(*) FROM bookings WHERE game=g.id) AS remaining
-      FROM games g WHERE ${conditions.join(" AND ")}`, values, params.get("area")?.trim(), limit + 1);
+      FROM games g WHERE ${conditions.join(" AND ")}`, values, area && publicLocationFilter(area), limit + 1);
   const items = results.slice(0, limit).map(({ id, event, remaining }) => {
     const { station, venue, court, date, hour, duration, format, level, booked, fee } = JSON.parse(event);
     return { id, station, venue, court, date, hour, duration, format, level, booked, fee, remaining };

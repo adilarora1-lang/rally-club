@@ -199,6 +199,12 @@ const discoveryInbox = discoveryPairs + `, inbox AS (
   WHERE i.starts>? AND i.status IN ('pending','accepted','declined')
 )`;
 
+// Existing alert plans treat station aliases as areas. Keep their original
+// scope even when the interactive finder requests one particular station.
+function alertLocationFilter(area) {
+  const matches = publicAreaFilter(area);
+  return item => [item.station,item.venue,item.court].some(matches);
+}
 async function discoveryGames(db, owner, player, now, area) {
   if (!area) return [];
   const account = "account:" + await digest(owner);
@@ -218,7 +224,7 @@ async function discoveryGames(db, owner, player, now, area) {
         AND json_extract(w.value,'$.from')<=json_extract(g.event,'$.hour')
         AND g.starts + json_extract(g.event,'$.duration')*60000 <=
           unixepoch(json_extract(g.event,'$.date')||'T'||json_extract(w.value,'$.until')||':00+09:00')*1000)
-    `, [player, area, now, now + 28 * discoveryDay, account, account], area, 10);
+    `, [player, area, now, now + 28 * discoveryDay, account, account], alertLocationFilter(area), 10);
   const games = results.map(({id,event,remaining}) => {
     const {station, venue, court, date, hour, duration, format, level, booked, fee} = JSON.parse(event);
     return {id, station, venue, court, date, hour, duration, format, level, booked, fee, remaining};
@@ -234,11 +240,12 @@ async function discoveryGames(db, owner, player, now, area) {
 // Whitelist the same display fields for both kinds of public listing. An alert
 // directs the player to the public session and never to a private spare link.
 function matchingSessionAlerts(games,slots,plan,now) {
-  const params = new URLSearchParams({area:plan.area,level:plan.level,flex:String(plan.tolerance)});
+  const matches = alertLocationFilter(plan.area);
+  const params = new URLSearchParams({level:plan.level,flex:String(plan.tolerance)});
   if (plan.preference!=="any") params.set("format",plan.preference);
   const items = games.slice();
   for (const s of slots) {
-    if (s.remaining<=0 || s.start<=now || s.start>=now+28*discoveryDay || !publicSessionMatches(s,params)) continue;
+    if (s.remaining<=0 || s.start<=now || s.start>=now+28*discoveryDay || !publicSessionMatches(s,params) || !matches(s)) continue;
     const weekday = String(new Date(s.date+"T00:00:00Z").getUTCDay());
     if (!plan.windows.some(w=>(w.day===weekday || w.day===s.date) && w.from<=s.hour &&
         s.end<=Date.parse(s.date+"T"+w.until+":00+09:00"))) continue;
