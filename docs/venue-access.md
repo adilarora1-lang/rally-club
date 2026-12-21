@@ -8,4 +8,14 @@ Both name lookups run locally. Only a complete venue match fills access details.
 
 In **Find a game**, type either language and select a venue, area or station, or search the text directly. Selecting a station such as 有明テニスの森駅 (Ariake Tennis no Mori Station) narrows the search to that stop. Selecting 江東区 (Koto Ward) searches the ward. A public listing with a recognised venue and no published station uses the directory suggestion. For a spare place released from a private invitation, only the public venue is used to infer a stop. Existing availability alerts keep their area matching rules.
 
+### Search several places
+
+Choose as many suggestions as you need, or type a custom place and tap **Add**. Tap **Search** to find games at any of the selected places. Date, time, format and level still apply to every match. A court listed under two of your choices appears once. Remove individual places with × or use **Clear** to start again.
+
+**Save my places** keeps one reusable list. Signed-in players can use it on another device without creating a public profile. Guests can save it in the current browser. **Use my places** searches those locations with the current date, time, format and level filters. **Manage** shows the saved list and lets you replace or delete it. Clearing a search leaves the saved list intact. Saving places does not publish availability or turn on alerts.
+
+The finder sends one `area` query parameter per place. Existing single-location queries still work. Migration `0015_finder_places` stores the private list independently of player profiles and invitations.
+
+### Maintaining the directory
+
 When changing an entry, check the specific tennis entrance with the facility, update both station spellings and retain the original Japanese venue name for existing invitations. Run `npm run build`, `node --test tests/*.test.mjs tests/e2e/audit-worker.mjs` and the venue flow in `scripts/player-e2e.mjs`. Automated directory tests cover matching and translation consistency. They do not verify travel times or station proximity.
