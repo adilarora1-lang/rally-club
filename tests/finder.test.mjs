@@ -114,11 +114,45 @@ test("a Japanese directory choice stays discoverable by its English label and wa
   const posted=await host("",{title:"Sunday tennis",hostName:"A",venue:"有明テニスの森公園",
     visibility:"public",date,slots:[{...slot,capacity:2}],requestKey:crypto.randomUUID()});
   assert.equal(posted.status,201);
-  for (const [area,expected] of [["Ariake Tennis Park",1],["有明",1],["Koto",1],["江東区",1],["Shibuya",0]]) {
+  for (const [area,expected] of [["Ariake Tennis Park",1],["有明",1],["Koto",1],["Kōtō Ward",1],["江東区",1],["Ariake Tennis no M",1],["Ariake Tennis no Mori Station",1],["有明テニスの森駅",1],["Ariake Station",0],["Shibuya",0]]) {
     const response=await viewer("/public?area="+encodeURIComponent(area));
     assert.equal((await response.json()).items.length,expected,area);
   }
   const ctx=context();
   assert.equal(ctx.publicAreaFilter("有明テニスの森公園")("Ariake Tennis Park"), true);
   assert.notEqual(ctx.areaKeys("Ariake")[0],ctx.areaKeys("Koto")[0]);
+});
+
+test("specific stations honour the host's selection and stay distinct from wards and venues",()=>{
+  const ctx=context();
+  const matches=(area,item)=>ctx.publicSessionMatches({...slot,...item},new URLSearchParams({area}));
+  const game={venue:"有明テニスの森公園",station:"有明駅"};
+  for (const query of ["Ariake Station","有明駅","Koto Ward","Ariake Tennis Park"]) assert.ok(matches(query,game),query);
+  for (const query of ["Ariake Tennis no Mori Station","有明テニスの森駅"]) assert.ok(!matches(query,game),query);
+  const park={venue:"Ariake Tennis Park",station:"Shibuya Station"};
+  assert.ok(!matches("渋谷区",park));
+  assert.ok(matches("渋谷駅",park));
+  assert.ok(!matches("Shibuya Station",{venue:"Custom court",station:"渋谷区"}));
+  assert.ok(!matches("Shibuya Ward",{venue:"Custom court",station:"渋谷駅"}));
+  assert.ok(matches("Custom",{venue:"Custom court"}));
+  assert.ok(!matches("Yoga Station",{station:"上用賀"}));
+  assert.match(ctx.publicGameRow({...slot,venue:game.venue,station:""}),/Ariake Tennis no Mori Station/);
+});
+
+test("a published spare can match its public venue's stop without indexing the private meeting station",async t=>{
+  const {device}=workerFixture(t,"sessions");
+  const host=device("host"), viewer=device();
+  const created=await host("",{title:"Private invitation",hostName:"Private host",venue:"有明テニスの森公園",station:"渋谷駅",
+    date,slots:[{...slot,capacity:1}],requestKey:crypto.randomUUID()});
+  assert.equal(created.status,201);
+  const {id}=await created.json();
+  const search=async area=>(await (await viewer("/spares?area="+encodeURIComponent(area))).json()).items;
+  assert.deepEqual(await search("Koto Ward"),[]);
+  assert.equal((await host("/"+id+"/publish",{confirmed:true,slot:0})).status,200);
+  for (const query of ["Ariake Tennis Park","江東区","Ariake Tennis no Mori Station","有明テニスの森駅"]) {
+    const rows=await search(query);
+    assert.equal(rows.length,1,query);
+    assert.doesNotMatch(JSON.stringify(rows),/Private|渋谷|station/);
+  }
+  for (const query of ["Shibuya Station","渋谷"]) assert.deepEqual(await search(query),[]);
 });

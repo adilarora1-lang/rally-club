@@ -18,7 +18,7 @@ test('Tokyo venue suggestions keep Japanese values and a searchable English labe
 
 const areaSource = readFileSync(new URL('../dist/areas.js', import.meta.url), 'utf8');
 test('All directory names resolve to the right ward and a searchable bilingual station', () => {
-  const {directoryCourt,publicAreaFilter}=vm.runInNewContext(source+'\n'+areaSource+'\n({directoryCourt,publicAreaFilter})');
+  const {directoryCourt,publicAreaFilter,publicLocationFilter}=vm.runInNewContext(source+'\n'+areaSource+'\n({directoryCourt,publicAreaFilter,publicLocationFilter})');
   for(const row of courts) {
     const [ward,roman,venue,en,jaStop,enStop]=row;
     assert.ok(jaStop && enStop && !jaStop.endsWith("駅") && /^[a-z -]+$/i.test(enStop),venue);
@@ -28,6 +28,10 @@ test('All directory names resolve to the right ward and a searchable bilingual s
     assert.ok(publicAreaFilter(ward)(en),ward+" · "+en);
     assert.ok(publicAreaFilter(enStop+" Station")(jaStop+"駅"),enStop+" · "+jaStop);
     assert.ok(publicAreaFilter(jaStop+"駅")(enStop+" Station"),jaStop+" · "+enStop);
+    assert.ok(publicLocationFilter(jaStop+"駅")({venue:en,station:en}),en);
+    assert.ok(publicLocationFilter(enStop+" Station")({venue}),venue);
+    assert.ok(publicLocationFilter(roman+" Ward")({venue}),ward);
+    assert.ok(publicLocationFilter(en)({venue}),en);
   }
   assert.equal(directoryCourt("Ariake"),undefined);
   assert.equal(directoryCourt("custom venue"),undefined);

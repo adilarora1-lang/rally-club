@@ -100,6 +100,13 @@ test("Match setup distinguishes singles and doubles and keeps practice separate"
   assert.doesNotMatch(modal.innerHTML, /matchFormat|courtView|startEnd|racketHand/);
 });
 
+test("every venue, area and station can be selected by either full name",()=>{
+  const {run}=browser();
+  run('finderSuggestions("有明")');
+  assert.equal(run('finderLocations.filter(o=>o.kind==="venue").length'),run("tokyoCourts.length"));
+  assert.equal(run('finderLocations.every(place=>[place.ja,place.en].every(label=>finderSuggestions(label).includes(place)))'),true);
+});
+
 test("area suggestions and sample court search share the Tokyo alias list across languages",()=>{
   for (const search of ["","?lang=en"]) {
     const {run} = browser(search);
@@ -109,7 +116,15 @@ test("area suggestions and sample court search share the Tokyo alias list across
     assert.equal(run("tokyoCourts.every(([ja,en])=>areaKeys(en)===areaKeys(ja))"),true);
     const suggestions = run("finderContent().search");
     assert.ok(suggestions.includes('id="finder-areas"'));
-    assert.ok(suggestions.includes(search ? 'value="Yoga" label="用賀"' : 'value="用賀" label="Yoga"'));
+    assert.ok(suggestions.includes(search ? 'Venue, area or nearest station' : '会場・エリア・最寄り駅'));
+    assert.equal(run('finderSuggestions("ようが").some(o=>o.ja==="用賀駅" && o.en==="Yoga Station")'),true);
+    for (const query of ["有明","ＡＲＩＡＫＥ"]) {
+      const places=run('finderSuggestions("'+query+'")');
+      for (const kind of ["venue","area","station"]) assert.ok(places.some(o=>o.kind===kind),query+" "+kind);
+    }
+    assert.equal(run('finderSuggestions("Kōtō").some(o=>o.ja==="江東区")'),true);
+    assert.equal(run('finderSuggestions("江東区")[0].en'),"Koto Ward");
+    assert.equal(run('finderSuggestions("shinjuku").some(o=>o.en==="Shinjuku Station")'),true);
     run('gameFilters = {area:"Ｙōｇａ Station"}');
     assert.match(run("finderContent().demos"),/用賀|Yoga/);
   }
