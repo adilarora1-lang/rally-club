@@ -29,6 +29,7 @@ const paths = [
   "courts.js",
   "accounts.js",
   "levels.js",
+  "areas.js",
   "player-review.js",
   "progress.js",
   "progress.css",
@@ -63,12 +64,16 @@ const handler = await readFile(
 await mkdir(new URL("server/", root), { recursive: true });
 await writeFile(
   new URL("server/index.js", root),
-  (await readFile(new URL("levels.js",root),"utf8")) + "\n" +
+  (await readFile(new URL("courts.js",root),"utf8")) + "\n" +
+    (await readFile(new URL("areas.js",root),"utf8")) + "\n" +
+    (await readFile(new URL("levels.js",root),"utf8")) + "\n" +
     (await readFile(new URL("league-rules.js",root),"utf8")) + "\n" +
     (await readFile(new URL("../worker/leagues.mjs",import.meta.url),"utf8")) + "\n" + api +
     "\n" +
     (await readFile(new URL("../worker/videos.mjs", import.meta.url), "utf8")) +
     (await readFile(new URL("../worker/profiles.mjs",import.meta.url),"utf8")) +
+    (await readFile(new URL("../worker/line.mjs",import.meta.url),"utf8")) +
+    (await readFile(new URL("../worker/availability.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/sessions.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/circles.mjs",import.meta.url),"utf8")) +
     "\nconst files=" +
