@@ -1198,6 +1198,24 @@ button svg {
 #home-filter-summary:empty { display:none }
 #filters .filterGrid { grid-template-columns:repeat(5,minmax(0,1fr)) }
 #finder-location { min-height:44px; font-size:1rem }
+.finderPlaces {min-width:0}
+.finderPlaces small {color:var(--muted);font-size:.86rem}
+.placeHeading,.placeActions,#finder-selected {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.placeHeading {justify-content:space-between;font-weight:650;font-size:.94rem;gap:0 8px}
+.placeHeading .link,.placeActions .link {min-height:40px;font-size:.86rem;padding:0}
+.placeEntry {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:7px}
+.placeEntry .btn:disabled {color:var(--muted);cursor:default;background:#f5f7f5}
+#finder-selected {gap:6px}
+#finder-selected:not(:empty) {margin-top:7px}
+.placeChip {display:inline-flex;align-items:center;gap:9px;min-height:44px;max-width:100%;padding:6px 12px;
+  color:var(--green);background:#edf7b4;border:1px solid #c0ce73;border-radius:18px;text-align:left;font-weight:650;font-size:.88rem;overflow-wrap:anywhere}
+.placeChip span:last-child {font-size:1.2rem}
+#finder-saved:not(:empty) {margin-top:5px}
+#finder-saved .btn {min-height:44px}
+#place-options {overflow-wrap:anywhere;background:#f5f7f5;border-radius:8px;padding:10px 12px 0;margin-top:6px;font-size:.92rem}
+#filters .placeHeading .link {font-size:.82rem}
+@media(max-width:380px){.placeHeading {font-size:.87rem}}
+#finder-search .results {overflow-wrap:anywhere}
 #finder-areas { max-width:34rem }
 #finder-areas small { font-weight:500 }
 #filters .finder-tools { display:flex; gap:10px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap }

@@ -344,10 +344,17 @@ function replayCard() {
     "</span></button></div>"
   );
 }
+let finderOwner = "";
+function recentFinderFilters() {
+  if (finderOwner==="guest") return state.prefs;
+  if (finderOwner) {
+    try { return JSON.parse(sessionStorage.getItem("finder:"+finderOwner)); } catch {}
+  }
+}
 function currentFinderFilters() {
   const today=tokyoToday(), weekend=weekendDates(today);
   if (!Object.keys(gameFilters).length) {
-    gameFilters = {area:"",level:"",when:"",...(state.prefs || {})};
+    gameFilters = {area:"",level:"",when:"",...(recentFinderFilters() || {})};
     gameFilters.weekend = gameFilters.weekend === weekend[1];
   }
   gameFilters.level = tennisLevel(gameFilters.level);
@@ -355,8 +362,13 @@ function currentFinderFilters() {
   return gameFilters;
 }
 function saveFinderFilters() {
-  state.prefs = {...gameFilters, weekend:gameFilters.weekend && weekendDates(tokyoToday())[1]};
-  persist();
+  const recent = {...gameFilters, weekend:gameFilters.weekend && weekendDates(tokyoToday())[1]};
+  if (finderOwner==="guest") {
+    state.prefs=recent;
+    persist();
+  } else if (finderOwner) {
+    try { sessionStorage.setItem("finder:"+finderOwner, JSON.stringify(recent)); } catch {}
+  }
 }
 function finderTimeOptions() {
   return [["",txt("いつでも","Any time")],["am",txt("午前","Morning")],
@@ -921,15 +933,21 @@ function weekendDates(today) {
   return [localDate(today, 6-day), localDate(today, 7-day)];
 }
 function filterDescription() {
-  const {area, level, format, date, when, weekend,flex} = gameFilters;
+  const {level, format, date, when, weekend,flex} = gameFilters;
+  const area = finderPlaceLabels(finderAreas(gameFilters)).join(txt(" または "," or "));
   return [area,level && lvl(level)+(Number(flex)?" ±"+flex:""),format && sessionFormat(format),
     weekend ? txt("今週末","This weekend") : date && dayLabel(date),
     when==="pm" ? txt("午後全体","All PM") : when==="evening" ? txt("夜 18時〜","Evening from 18:00") :
       when==="afternoon" ? txt("午後 12〜18時","Afternoon 12:00–18:00") : when==="am" && txt("午前","Morning")].filter(Boolean).join(" · ");
 }
+function finderValues(fd) {
+  const {area,...rest}=Object.fromEntries(fd);
+  delete rest.place;
+  return {...rest,areas:finderPlaceLabels([...fd.getAll("place"),area])};
+}
 function applyFilters(values, quick = "") {
   const today = tokyoToday();
-  const {area, level, format, when,flex} = values;
+  const {areas, level, format, when,flex} = values;
   let date = values.date;
   let weekend = !date && gameFilters.weekend;
   if (quick) {
@@ -938,7 +956,7 @@ function applyFilters(values, quick = "") {
     if (toggleOff) date = "";
     weekend = quick === "weekend" && !toggleOff;
   }
-  gameFilters = {area:area.trim(),level,format,when,flex,date,weekend:!!weekend};
+  gameFilters = {areas,level,format,when,flex,date,weekend:!!weekend};
   saveFinderFilters();
   updateFinder();
   if (quick) $('#filters [data-v="'+quick+'"]').focus({preventScroll:true});
@@ -964,14 +982,15 @@ let finderLocations;
 function finderKey(term) {
   return term.normalize("NFKC").toLowerCase().replace(/ō/g,"o").replace(/ū/g,"u").replace(/[\s-]/g,"");
 }
-function finderSuggestions(value) {
-  const query=finderKey(value);
-  if (!query) return [];
+const finderByLabel = new Map();
+function finderDirectory() {
   if (!finderLocations) {
     finderLocations=[];
     function add(kind,ja,en,aliases=[]) {
       const keys=[...new Set([ja,en,...aliases].map(finderKey))];
-      finderLocations.push({kind,ja:ja.trim(),en,keys});
+      const option={kind,ja:ja.trim(),en,keys};
+      finderLocations.push(option);
+      for (const label of [ja,en]) finderByLabel.set(finderKey(label),option);
     }
     for (const [ja,en,...aliases] of tokyoWards)
       add("area",ja.endsWith("区")?ja:ja+"区",en+" Ward",[ja,en,en+"-ku",...aliases]);
@@ -991,8 +1010,27 @@ function finderSuggestions(value) {
       add("station",ja+"駅",en+" Station",[ja,en,...aliases,...full]);
     }
   }
+  return finderLocations;
+}
+// Translate only full directory labels. Bare names and custom searches keep
+// their original meaning, e.g. Shibuya versus Shibuya Ward or Shibuya Station.
+function finderPlaceLabels(values) {
+  const labels=new Map();
+  for (const raw of values) {
+    if (typeof raw!=="string" || !raw.trim()) continue;
+    const value=raw.trim(), key=finderKey(value);
+    if (!finderLocations) finderDirectory();
+    const option=finderByLabel.get(key);
+    const label=option ? txt(option.ja,option.en) : value;
+    labels.set(finderKey(label),label);
+  }
+  return [...labels.values()];
+}
+function finderSuggestions(value) {
+  const query=finderKey(value);
+  if (!query) return [];
   const matches=[];
-  for (const option of finderLocations) {
+  for (const option of finderDirectory()) {
     const rank=Math.min(...option.keys.map(key=>key===query?0:key.startsWith(query)?1:key.includes(query)?2:3));
     if (rank<3) matches.push({option,rank});
   }
@@ -1003,10 +1041,35 @@ function bindFinderLocation() {
   if (!input) return;
   const labels={venue:txt("会場","Venue"),area:txt("エリア","Area"),station:txt("最寄り駅","Station")};
   const close=bindLocationPicker(input,list,suggest,select,true);
-  let shown=[];
+  const selected=$("#finder-selected"), add=$("#finder-add"), clear=$("#finder-clear");
+  let shown=[], places=[];
+  function display(names) {
+    places=finderPlaceLabels(names);
+    selected.innerHTML=places.map((name,i)=>`<input type="hidden" name="place" value="${esc(name)}">
+      <button type="button" class="placeChip" data-remove-place="${i}" aria-label="${esc(txt(name+"を外す","Remove "+name))}"><span>${esc(name)}</span><span aria-hidden="true">×</span></button>`).join("");
+    clear.hidden=!places.length;
+    input.placeholder=places.length ? txt("場所を追加","Add another place") : txt("例：有明、Koto、用賀駅","Try Ariake, 江東区 or Yoga");
+    add.disabled=!input.value.trim();
+  }
+  function addPlace(name) {
+    input.value="";
+    close();
+    display([...places,name]);
+    input.focus();
+  }
+  selected.addEventListener("click",event=>{
+    const button=event.target.closest("[data-remove-place]");
+    if (!button) return;
+    const index=Number(button.dataset.removePlace);
+    display(places.filter((_,i)=>i!==index));
+    (selected.querySelectorAll("button")[index] || input).focus();
+  });
+  clear.onclick=()=>{input.value="";close();display([]);input.focus();};
+  add.onclick=()=>addPlace(input.value);
   function suggest() {
     close();
-    shown=finderSuggestions(input.value);
+    add.disabled=!input.value.trim();
+    shown=finderSuggestions(input.value).filter(o=>!places.includes(txt(o.ja,o.en)));
     if (!shown.length) return;
     list.innerHTML=shown.map(({kind,ja,en},i)=>`<div role="option" id="finder-place-${i}" aria-selected="false" data-kind="${kind}" data-choice="${i}">
       <strong>${esc(txt(ja,en))}</strong><small>${labels[kind]} · ${esc(txt(en,ja))}</small></div>`).join("");
@@ -1016,10 +1079,12 @@ function bindFinderLocation() {
   }
   function select(index) {
     const {ja,en}=shown[index];
-    input.value=txt(ja,en);
-    close();
+    addPlace(txt(ja,en));
   }
   input.addEventListener("input",suggest);
+  input.form.restorePlaces=display;
+  display(finderAreas(gameFilters));
+  bindSavedPlaces(input.form,display);
 }
 function mountFinderExtras() {
   bindFinderLocation();
@@ -1052,7 +1117,7 @@ function updateFinder() {
 }
 function finderContent() {
   const today = tokyoToday();
-  const {area,level,format,date,when,flex} = currentFinderFilters();
+  const {level,format,date,when,flex} = currentFinderFilters();
   const applied = filterDescription(), params = finderParams(gameFilters);
   const games = allGames().filter(g =>
     g.date >= today && (g.scope !== "club" || g.club === clubKey()) && publicSessionMatches(g,params));
@@ -1065,13 +1130,21 @@ function finderContent() {
   const search = `
     <form id="filters" class="card pad stack">
       <div class="chips">${choices.map(([key,label,active])=>`<button type="button" class="chip ${active?"on":""}" aria-pressed="${!!active}" data-a="quickdate" data-v="${key}">${label}</button>`).join("")}</div>
-      <div class="venueSearch">
-        <label class="field">${txt("会場・エリア・最寄り駅","Venue, area or nearest station")}
-          <input id="finder-location" name="area" type="search" role="combobox" autocomplete="off" aria-autocomplete="list"
-            aria-expanded="false" aria-controls="finder-areas" enterkeyhint="search" value="${esc(area)}"
-            placeholder="${txt("例：有明、Koto、用賀駅","Try Ariake, 江東区 or Yoga Station")}">
-        </label>
-        <div id="finder-areas" role="listbox" aria-label="${txt("場所の候補","Location suggestions")}" hidden></div>
+      <div class="finderPlaces">
+        <div class="placeHeading"><label for="finder-location">${txt("会場・エリア・最寄り駅","Venue, area or nearest station")}</label>
+          <button type="button" id="finder-clear" class="link" hidden>${txt("クリア","Clear")}</button>
+        </div>
+        <small id="finder-hint">${txt("複数選択可。いずれかの場所で検索します。","Games can match any selected place.")}</small>
+        <div id="finder-selected" aria-live="polite"></div>
+        <div class="venueSearch field">
+          <div class="placeEntry">
+            <input id="finder-location" name="area" type="search" role="combobox" autocomplete="off" aria-autocomplete="list"
+              aria-expanded="false" aria-controls="finder-areas" aria-describedby="finder-hint" enterkeyhint="search" maxlength="80">
+            <button type="button" class="btn small" id="finder-add" disabled>${txt("追加","Add")}</button>
+          </div>
+          <div id="finder-areas" role="listbox" aria-label="${txt("場所の候補","Location suggestions")}" hidden></div>
+        </div>
+        <div id="finder-saved"></div>
       </div>
       <div class="filterGrid">
         <label class="field">${txt("レベル","Level")}<select name="level">${options([all,...levelOptions().map(([n,label])=>[n,txt(label,"Level "+n)])],level)}</select></label>
@@ -2029,6 +2102,7 @@ function getActions() {
       if (key==="all") gameFilters={area:"",when:"",level:""};
       else if (["area","date","format","when","level"].includes(key)) {
         gameFilters[key]="";
+        if (key==="area") delete gameFilters.areas;
         if (key==="date") gameFilters.weekend=false;
       }
       saveFinderFilters();
@@ -2038,6 +2112,7 @@ function getActions() {
     previewpoint: v => playExamplePoint(Number(v)),
     close: closeModal,
     lang: (v) => {
+      const draft=route()==="play" && $("#filters") && new FormData($("#filters"));
       lang = v;
       const url = new URL(location.href);
       if (url.searchParams.has("lang")) {
@@ -2046,6 +2121,11 @@ function getActions() {
       }
       persist();
       refresh();
+      if (draft && $("#filters")) {
+        const form=$("#filters");
+        for (const [name,value] of draft) if (name!=="place") form.elements[name].value=value;
+        form.restorePlaces(draft.getAll("place"));
+      }
       $('.langs [aria-pressed="true"]').focus({preventScroll:true});
     },
     newclub: createClub,
@@ -2168,11 +2248,10 @@ function getActions() {
         refreshDemoGames();
       }
     },
-    quickdate: key => applyFilters(Object.fromEntries(new FormData($("#filters"))),key),
+    quickdate: key => applyFilters(finderValues(new FormData($("#filters"))),key),
     resetfilters: () => {
       gameFilters = { area: "", when: "", level: "" };
-      state.prefs = gameFilters;
-      persist();
+      saveFinderFilters();
       updateFinder();
       $("#filters [name=area]").focus();
     },
@@ -2322,7 +2401,7 @@ document.addEventListener("submit", async (e) => {
       break;
     }
     case "filters":
-      applyFilters(v);
+      applyFilters(finderValues(fd));
       break;
     case "livejoin": {
       await liveAction("join", v.name.trim());
@@ -2542,13 +2621,13 @@ if (
   location.replace("#home");
 // Do not render another account's library while resolving the current user.
 const libraryReady = liveFetch("profiles/me").then(data => {
-  checkHostIdentity(data);
+  finderOwner=checkHostIdentity(data);
   setCurrentPlayer(data);
   loadRecordingLibrary(data);
   const a = document.querySelector(".accountNav");
   if (a) a.textContent = accountLabel();
 }).catch(() => { recordings = null; });
-if (/^(video|plus|profile|recording)(\/|$)/.test(route())) libraryReady.then(refresh);
+if (/^(video|plus|profile|recording|home|play|welcome)(\/|$)/.test(route())) libraryReady.then(refresh);
 else refresh();
 
 async function checkRecordingAccount() {

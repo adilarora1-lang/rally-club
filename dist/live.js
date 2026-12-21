@@ -196,9 +196,14 @@ function audienceDescription(scope) {
 function publicGameList(mode) {
   return `<div id="public-games" class="games" data-mode="${mode}" data-spare-places aria-live="polite">${meta(txt("募集中の枠を確認中…","Checking availability…"))}</div>`;
 }
+function finderAreas(filters) {
+  // Existing searches have one area string.
+  return Array.isArray(filters.areas) ? filters.areas : filters.area ? [filters.area] : [];
+}
 function finderParams(filters) {
   const params = new URLSearchParams();
-  for (const key of ["area","format","when","level","date"])
+  for (const area of finderAreas(filters)) params.append("area",area);
+  for (const key of ["format","when","level","date"])
     if (filters[key]) params.set(key,filters[key]);
   if (filters.level && filters.flex) params.set("flex",filters.flex);
   if (filters.weekend) {
@@ -263,7 +268,7 @@ function nearestAlternatives(items, params) {
   // Prefer a single change to the search. Rank by shared area and time,
   // without claiming a physical distance between stations.
   const dates=params.getAll("date");
-  const area=params.get("area"), matches=area && publicLocationFilter(area);
+  const matches=publicLocationsFilter(params);
   const [from,until]=publicTimeBounds(params.get("when"));
   const levels=publicLevelRange(params);
   const score=g=>{

@@ -26,6 +26,97 @@ document.addEventListener("input", ({target}) => {
 });
 const accountLabel = () =>
   playerSignedIn ? txt("アカウント", "Account") : txt("ログイン", "Log in");
+// Guest favourites stay in this browser. An authenticated player's preset is
+// separate from both recent filters and the opt-in availability profile.
+const guestPlacesKey = "rally-finder-places";
+let pendingPlaceSave;
+async function finderPreset(places) {
+  if (!finderOwner) throw Error("unknown_account");
+  if (finderOwner==="guest") {
+    if (places===undefined) return JSON.parse(localStorage.getItem(guestPlacesKey) || "[]");
+    if (places.length) localStorage.setItem(guestPlacesKey,JSON.stringify(places));
+    else localStorage.removeItem(guestPlacesKey);
+    return places;
+  }
+  const result=await liveFetch("profiles/places",places===undefined ? undefined : {scope:finderOwner,places});
+  if (result.scope!==finderOwner) throw Error("account_changed");
+  return result.places;
+}
+async function bindSavedPlaces(form,display) {
+  const panel=form.querySelector("#finder-saved");
+  const guest=finderOwner==="guest";
+  const current=()=>finderValues(new FormData(form));
+  let saved=[];
+  function show() {
+    if (!panel.isConnected) return;
+    const count=saved.length;
+    const hint=guest ? txt("このブラウザのみ","This browser only") : txt("自分だけに表示","Private to you");
+    panel.innerHTML=count ? `<div class="placeActions">
+      <button type="button" class="btn small" data-use-places title="${esc(saved.join(" · "))}">${txt("いつもの場所で検索","Use my places")} (${count})</button>
+      <button type="button" class="link" data-manage-places aria-expanded="false" aria-controls="place-options">${txt("管理","Manage")}</button>
+      </div>
+      <div id="place-options" hidden>
+        <small>${hint}</small>
+        <div>${esc(saved.join(" · "))}</div>
+        <div class="placeActions">
+          <button type="button" class="link" data-save-places>${txt("今の選択で更新","Save current selection")}</button>
+          <button type="button" class="link" data-forget-places>${txt("保存を解除","Forget places")}</button>
+        </div>
+      </div>` : `<div class="placeActions">
+        <button type="button" class="link" data-save-places>${txt("いつもの場所に保存","Save my places")}</button>
+        <small>${hint}</small>
+      </div>`;
+    const manage=panel.querySelector("[data-manage-places]");
+    if (manage) manage.onclick=()=>{
+      const options=panel.querySelector("#place-options");
+      options.hidden=!options.hidden;
+      manage.setAttribute("aria-expanded",String(!options.hidden));
+    };
+    const use=panel.querySelector("[data-use-places]"), forget=panel.querySelector("[data-forget-places]");
+    if (use) use.onclick=()=>applyFilters({...current(),areas:saved});
+    if (forget) forget.onclick=()=>save([]);
+    panel.querySelector("[data-save-places]").onclick=()=>{
+      const places=current().areas;
+      if (!places.length) {
+        toast(txt("先に場所を追加してください。","Add a place first."));
+        form.elements.area.focus();
+        return;
+      }
+      form.elements.area.value="";
+      display(places);
+      save(places);
+    };
+  }
+  async function save(places) {
+    if (saved.length) {
+      const question=places.length ? txt("いつもの場所を次の内容に更新しますか？","Replace your saved places with these?") :
+        txt("いつもの場所から削除しますか？","Forget these saved places?");
+      if (!confirm(question+"\n"+(places.length?places:saved).join(" · "))) return;
+    }
+    for (const button of panel.querySelectorAll("button")) button.disabled=true;
+    try {
+      pendingPlaceSave=finderPreset(places);
+      saved=await pendingPlaceSave;
+      toast(saved.length ? (guest ? txt("このブラウザに保存しました。","Places saved in this browser.") : txt("アカウントに保存しました。","Places saved to your account.")) :
+        txt("保存を解除しました。","Saved places removed."));
+    } catch {
+      toast(txt("保存できませんでした。再読み込みしてお試しください。","Couldn’t save places. Refresh and try again."));
+    } finally {
+      pendingPlaceSave=null;
+      show();
+    }
+  }
+  try {
+    await libraryReady;
+    saved=finderPlaceLabels(await (pendingPlaceSave || finderPreset()));
+    show();
+  } catch {
+    if (!panel.isConnected) return;
+    panel.innerHTML=`<small>${txt("いつもの場所を読み込めません。","Saved places unavailable.")}</small> <button type="button" class="link">${txt("再試行","Retry")}</button>`;
+    panel.querySelector("button").onclick=()=>finderOwner ? bindSavedPlaces(form,display) : location.reload();
+  }
+}
+
 function profileSummary(p) {
   return (
     '<div class="card pad stack"><h2>' +
@@ -304,6 +395,7 @@ function hitWindow(today, slot={day:"date", from:"09:00", until:"11:00"}) {
 function hitEditor(data) {
   const {plan:p, today, level} = data;
   const filters = !p && route()==="play" ? currentFinderFilters() : {};
+  const areas = finderAreas(filters);
   const date = filters.date>today && filters.date<=localDate(today,27) ? filters.date : "date";
   const from = {evening:"18:00",afternoon:"13:00",pm:"13:00"}[filters.when] || "09:00";
   const until = from==="18:00"?"20:00":from==="13:00"?"15:00":"11:00";
@@ -315,7 +407,7 @@ function hitEditor(data) {
     <form class="stack" data-hit-form="save">
       <div class="grid2">
         <label class="field">${txt("エリアまたは駅名（1か所）","One area or station")}
-          <input name="area" list="hit-areas" maxlength="40" required autocomplete="off" value="${esc(p?.area || filters.area)}" placeholder="${txt("例　用賀","e.g. Yoga")}">
+          <input name="area" list="hit-areas" maxlength="40" required autocomplete="off" value="${esc(p?.area || (areas.length===1 ? areas[0] : ""))}" placeholder="${txt("例　用賀","e.g. Yoga")}">
           <datalist id="hit-areas">${areaOptions()}</datalist>
         </label>
         <label class="field">${txt("希望の形式","Play preference")}

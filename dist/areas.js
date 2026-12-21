@@ -154,6 +154,15 @@ function publicLocationFilter(query) {
   };
 }
 
+// One visit to each listing, even when a venue, its ward and its station
+// all match. Compile name lookups once per request, before pagination.
+function publicLocationsFilter(params) {
+  const names = new Set(params.getAll("area").map(value=>value.trim()).filter(Boolean));
+  if (!names.size) return null;
+  const filters = Array.from(names,publicLocationFilter);
+  return item => filters.some(matches=>matches(item));
+}
+
 // Both Worker and browser use Tokyo wall times from the public listing.
 // Visibility, capacity and waitlist eligibility are checked by the caller.
 function publicLevelRange(params) {
@@ -171,15 +180,15 @@ function publicTimeBounds(when) {
     default: return ["00:00","24:00"];
   }
 }
-function publicSessionMatches(item, params) {
+function publicSessionMatches(item, params, matches=publicLocationsFilter(params)) {
   const dates = params.getAll("date").filter(Boolean);
-  const format = params.get("format"), area = params.get("area")?.trim();
+  const format = params.get("format");
   const [start,end] = publicTimeBounds(params.get("when"));
   if (dates.length && !dates.includes(item.date)) return false;
   if (format && item.format !== format) return false;
   if (item.hour < start || item.hour >= end) return false;
   if (params.get("level") && item.level && !publicLevelRange(params).includes(tennisLevel(String(item.level)))) return false;
-  return !area || publicLocationFilter(area)(item);
+  return !matches || matches(item);
 }
 
 
