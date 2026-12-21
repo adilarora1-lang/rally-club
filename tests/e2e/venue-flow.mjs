@@ -53,9 +53,40 @@ export async function runVenueFlow(options) {
   assert.equal((await api(guest,path)).station,stop);
   for(const area of ["江東区","Koto","Ariake Tennis Park",stop,"Ariake Tennis no Mori Station"]) assert.ok(await includes(area),area);
   await go(guest,"play","#filters");
-  await guest.fill("#filters [name=area]",ja?stop:"Ariake Tennis no Mori Station");
+  const location=guest.locator("#filters [name=area]");
+  const result='#public-games .finder-row a[href="#session/'+id+'?slot=0"]';
   await guest.fill("#filters [name=date]","2099-06-16");
-  await guest.click("#filters button.primary");
+  // Type in the other language, pick a localised name, then search again.
+  for (const [kind,query,label] of [
+    ["venue",ja?"ariake":"有明",ja?name:"Ariake Tennis Park"],
+    ["area",ja?"Koto":"江東区",ja?"江東区":"Koto Ward"],
+    ["station",ja?"Ariake Tennis no Mori Station":stop,ja?stop:"Ariake Tennis no Mori Station"],
+  ]) {
+    await location.fill(query);
+    const option=guest.locator('#finder-areas [data-kind="'+kind+'"]').filter({hasText:label}).first();
+    await option.waitFor({state:"visible"});
+    await layout(guest,lang);
+    if (mobile) await option.tap();
+    else if (kind==="area") {
+      await location.press("ArrowDown");
+      await location.press("Enter");
+    } else await option.click();
+    assert.equal(await location.inputValue(),label);
+    assert.equal(await location.getAttribute("aria-expanded"),"false");
+    const response=guest.waitForResponse(r=>{
+      const url=new URL(r.url());
+      return url.pathname==="/api/sessions/public" && url.searchParams.get("area")===label;
+    });
+    await guest.click("#filters button.primary");
+    assert.equal((await response).status(),200);
+    await visible(guest,result);
+    assert.equal(await guest.inputValue("#filters [name=date]"),"2099-06-16");
+  }
+  await location.fill(ja?"Ariake":"有明");
+  await location.press("Escape");
+  assert.equal(await location.inputValue(),ja?"Ariake":"有明");
+  await location.press("Enter");
+  await visible(guest,result);
   await guest.click('#public-games a[href="#session/'+id+'?slot=0"]');
   await visible(guest,action("join",0));
   await guest.fill("#session-player","Test guest");
