@@ -159,3 +159,48 @@ test("doubles uses motion before singles pose checks and never accepts a stale s
   s.record.rallyFormat="doubles";
   assert.equal(code.doublesReview(s),false);
 });
+
+test("a quick pass stops before pose analysis with either supported audio or a motion plan",async()=>{
+  const sound={done:true,checked:1,runs:[{hits:[3,5]}]};
+  const s={record:{},match:{sound,checked:0,finished:false}};
+  assert.equal(code.highlightsReady(s),true);
+  await code.analyzeMatch(s,{},true);
+  assert.equal(s.match.finished,false);
+  sound.runs[0].hits=[3];
+  assert.equal(code.highlightsReady(s),false);
+  s.match.jobs=[windowOf(1,12)];
+  assert.equal(code.highlightsReady(s),true);
+  await code.analyzeMatch(s,{},true);
+  assert.equal(s.match.checked,0);
+  assert.equal(code.rallyScanDone(s),false);
+});
+
+test("save at paused media time inside a long clip, suppress repeats, undo only the matching decision",()=>{
+  const clip={key:"singles/sound/12",start:12,end:59};
+  const record={tags:[{kind:"rally",at:10}],rallyReviews:{[clip.key]:"opponent"}};
+  assert.equal(code.rallyPointTime(clip,null),58);
+  for (const outside of [0,59,NaN,Infinity]) assert.equal(code.rallyPointTime(clip,outside),58);
+  assert.equal(code.rallyPointTime(clip,12),12);
+  assert.equal(code.saveRallyPoint(record,clip,"me","backhand","error",27.184),"saved");
+  assert.equal(record.tags[1].at,27.184);
+  assert.equal(record.tags[1].side,"player");
+  assert.equal(record.tags[1].stroke,"backhand");
+  assert.equal(record.rallyReviews[clip.key],"me");
+  assert.equal(code.saveRallyPoint(record,clip,"me","forehand","winner"),"duplicate");
+  code.undoRallyPoint(record,clip.key);
+  assert.equal(record.rallyReviews[clip.key],"opponent");
+  assert.equal(record.tags.length,1);
+  assert.equal(record.tags[0].at,10);
+});
+
+test("no inferred player or outcome enters stats and doubles partners never count as the player",()=>{
+  const clip={key:"doubles/sound/1",start:1,end:4,likely:true};
+  const record={tags:[]};
+  assert.equal(code.saveRallyPoint(record,clip,"","forehand","winner"),"missing");
+  for(const [actor,result] of [["unknown","winner"],["partner","winner"],["me","unknown"]])
+    assert.equal(code.saveRallyPoint(record,clip,actor,"forehand",result),"review");
+  assert.equal(record.tags.length,0);
+  assert.equal(code.saveRallyPoint(record,clip,"opponent2","unknown","fault"),"saved");
+  assert.equal(record.tags[0].side,"opponent");
+  assert.equal(record.tags[0].stroke,undefined);
+});

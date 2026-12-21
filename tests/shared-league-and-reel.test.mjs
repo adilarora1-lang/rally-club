@@ -92,3 +92,10 @@ test("forced errors stay separate from unforced errors in an edit", () => {
   for (const prompt of ["my unforced errors", "アンフォーストエラー"])
     assert.equal(ctx.suggestReel(s, prompt)[0].start, 23);
 });
+
+test("clip-only sharing rejects the full recording and invalid or excessive ranges",()=>{
+  for (const [a,b] of [[0,60],[-1,5],[5,61],[2,2.2],[7,3],[0,Infinity],[NaN,2]])
+    assert.equal(ctx.pointRange(a,b,60),null);
+  assert.equal(ctx.pointRange(3,94,120),null);
+  assert.deepEqual({...ctx.pointRange(1.25,3.75,60)},{start:1.25,end:3.75});
+});

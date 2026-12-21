@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import worker from "../dist/server/index.js";
 
-export function workerFixture(t, resource = "games") {
+export function workerFixture(t, resource = "games", env = {}) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   const dir = new URL("../drizzle/", import.meta.url);
@@ -48,7 +48,7 @@ export function workerFixture(t, resource = "games") {
           },
           body: body && JSON.stringify(body),
         }),
-        { DB },
+        { ...env, DB },
       );
     };
   return { device, DB };

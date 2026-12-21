@@ -281,3 +281,71 @@ test("date and time search can choose a later weekly slot, expired slots cannot 
   assert.deepEqual((await read("Late")).inbox,[]);
   assert.equal((await call("Late",{action:"accept",id})).status,409);
 });
+
+test("v21 Japanese and English plans match both ways and a spelling edit preserves consent", async t => {
+  const {db,read,setup,plan,invite,call} = await discoveryFixture(t);
+  const a = await setup("A",{area:"Yoga Station"});
+  const b = await setup("B",{area:"用賀駅"});
+  // Simulate the different keys already saved before alias support.
+  db.prepare("UPDATE player_discovery SET area_key='yoga' WHERE player=?").run(a);
+  db.prepare("UPDATE player_discovery SET area_key='用賀' WHERE player=?").run(b);
+  const near = await setup("Nearby",{area:"上用賀"});
+  const ids = async user => (await read(user)).people.map(p=>p.id);
+  assert.deepEqual(await ids("A"),[b]);
+  assert.deepEqual(await ids("B"),[a]);
+  assert.deepEqual(await ids("Nearby"),[]);
+  assert.equal((await call("A",invite(near))).status,409);
+  await read("B",invite(a));
+  const [{id}] = (await read("A")).inbox;
+  await read("A",{action:"accept",id});
+  for (const area of ["用賀","ＹＯＧＡ","Yōga Station","ようが","ﾖｳｶﾞ"]) {
+    await read("A",{...plan,area});
+    assert.equal((await read("A")).plan.area,area.normalize("NFKC"));
+    assert.equal((await read("B")).inbox[0].id,id);
+    assert.equal((await read("B")).inbox[0].status,"accepted");
+  }
+  await read("A",{...plan,area:"Kamiyoga"});
+  assert.deepEqual(await ids("A"),[near]);
+  assert.deepEqual((await read("B")).inbox,[]);
+});
+
+test("bilingual area keys support wards and stations without guessing unlisted place names", async t => {
+  const {read,setup,plan} = await discoveryFixture(t);
+  const a = await setup("A");
+  await setup("B");
+  for (const [left,right,same] of [
+    ["二子玉川駅","Futako Tamagawa Station",true], ["Sangenjaya","三軒茶屋",true],
+    ["Jiyūgaoka","自由が丘",true], ["渋谷駅","Shibuya",true], ["Setagaya-ku","世田谷区",true],
+    ["東雲","Shinonome",true], ["目黒","Naka-meguro",false], ["新宿","新宿御苑",false],
+    ["Local Park","localpark",true], ["Local Park","Local Park West",false],
+    ["Local Park","ローカルパーク",false],
+  ]) {
+    await read("A",{...plan,area:left});
+    await read("B",{...plan,area:right});
+    assert.deepEqual((await read("B")).people.map(p=>p.id),same?[a]:[],left+" / "+right);
+  }
+});
+
+test("bilingual game alerts and polling respect station boundaries, public status and saved audiences",async t=>{
+  const {api,read,setup,date} = await discoveryFixture(t);
+  await setup("A",{area:"Yoga",alerts:true,audience:"off"});
+  await setup("B",{area:"用賀駅",alerts:true});
+  const publish = async (station,venue="",visibility="public") => {
+    const res = await api("","host",{station,venue,hostName:"Host",date,hour:"09:00",
+      visibility,duration:60,open:1,fee:0,booked:false,format:"singles",level:"5",
+      requestKey:crypto.randomUUID()},"https://club.test","games");
+    assert.equal(res.status,201);
+    return (await res.json()).id;
+  };
+  const expected = [await publish("用賀駅"),await publish("ＹＯＧＡ Station"),await publish("Other","用賀テニスコート")].sort();
+  await publish("上用賀");
+  await publish("Kamiyoga Station");
+  await publish("用賀","","unlisted");
+  for (const owner of ["A","B"]) {
+    const panel = await read(owner);
+    assert.deepEqual(panel.people,[]);
+    assert.deepEqual(panel.games.map(g=>g.id).sort(),expected);
+    const poll = await (await api("/discovery?alerts=1",owner)).json();
+    assert.deepEqual(poll.games,panel.games);
+  }
+});

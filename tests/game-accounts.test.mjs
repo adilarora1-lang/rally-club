@@ -448,3 +448,28 @@ test("public claim and withdrawal race results in just one successful action",as
   assert.equal((await choiceAt(host,path)).open,Number(results[1].status===200));
   assert.deepEqual(await list(player),[]);
 });
+
+test("area aliases work before game pagination and on public spare venues", async t=>{
+  const {device} = gameFixture(t);
+  const host=device("host"), guest=device();
+  const post = async (station,date) => {
+    const result = await host("",{station,hostName:"Host",date,hour:"09:00",duration:60,
+      visibility:"public",open:1,format:"singles",level:"5",fee:0,booked:false,requestKey:crypto.randomUUID()});
+    assert.equal(result.status,201);
+    return (await result.json()).id;
+  };
+  for(let i=0;i<130;i++) await post("上用賀","2099-01-01");
+  const ids = [];
+  for(let i=0;i<32;i++) ids.push(await post(i%2 ? "用賀駅" : "Yōga Station","2099-01-02"));
+  const page = await json(guest("?area=Yoga"));
+  assert.equal(page.items.length,30);
+  const rest = await json(guest("?"+new URLSearchParams({area:"用賀",after:page.next})));
+  assert.equal(rest.next,null);
+  assert.deepEqual([...page.items,...rest.items].map(g=>g.id), ids.sort());
+  const sessionAPI = (path,body) => host(path,body,"sessions");
+  const path = await newSession(sessionAPI,{...sessionDraft(),venue:"用賀テニスコート"});
+  assert.equal((await publish(sessionAPI,path)).status,200);
+  const publicSpares = async area => (await json(guest("/spares?area="+area,undefined,"sessions"))).items;
+  assert.equal((await publicSpares("Yoga")).length,1);
+  assert.deepEqual(await publicSpares("Kamiyoga"),[]);
+});
