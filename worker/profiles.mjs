@@ -5,6 +5,7 @@ async function profilesAPI(request, env) {
   const db = env.DB;
   const columns = "id,name,years,level";
   try {
+    if (route === "/places") return await savedPlacesAPI(request, db, owner);
     if (route === "/discovery") return await playerDiscoveryAPI(request, db, owner);
     if (route === "/friends") return await profileFriends(request, db, owner);
     if (route === "/me") {
@@ -81,6 +82,31 @@ async function profilesAPI(request, env) {
       e.status || 500,
     );
   }
+}
+
+// A saved set is private even when the player has a public profile.
+// Bind ownership to the authenticated request, never an ID from the form.
+async function savedPlacesAPI(request, db, owner) {
+  if (!owner) fail("sign_in",401);
+  const scope = await videoLibraryScope(owner);
+  if (request.method === "GET") {
+    const row = await db.prepare("SELECT places FROM finder_places WHERE owner=?").bind(owner).first();
+    return reply({scope,places:row ? JSON.parse(row.places) : []});
+  }
+  if (request.method !== "POST") fail("method",405);
+  if (request.headers.get("origin") !== new URL(request.url).origin) fail("origin",403);
+  const body = await readBody(request);
+  // Reject a save from a tab left open across an account switch.
+  if (body.scope !== scope) fail("account_changed",409);
+  if (!Array.isArray(body.places)) fail("invalid_places");
+  const places = [...new Set(body.places.map(name=>string(name,80,true)))];
+  if (places.length) {
+    await db.prepare("INSERT INTO finder_places(owner,places) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET places=excluded.places")
+      .bind(owner,JSON.stringify(places)).run();
+  } else {
+    await db.prepare("DELETE FROM finder_places WHERE owner=?").bind(owner).run();
+  }
+  return reply({scope,places});
 }
 
 async function profileFriends(request, db, owner) {

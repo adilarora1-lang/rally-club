@@ -54,7 +54,8 @@ async function publicSessionSlots(db, now, excludePlayer="") {
 }
 async function findPublicSessions(db,params) {
   const items=await publicSessionSlots(db,Date.now());
-  return items.filter(item=>publicSessionMatches(item,params));
+  const matches=publicLocationsFilter(params);
+  return items.filter(item=>publicSessionMatches(item,params,matches));
 }
 
 function checkCourts(slots) {
