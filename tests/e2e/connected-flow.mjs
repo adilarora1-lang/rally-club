@@ -34,6 +34,7 @@ export async function runConnectedFlow(options) {
   assert.equal(await f.locator(".sessionSlot").count(), 1);
   assert.equal(await f.locator("[name=visibility]").inputValue(), "unlisted");
   assert.equal(await f.locator("[name=waitlist]").isChecked(), true);
+  await click(host,".venueTravel summary");
   await f.locator("[name=station]").fill("Yoga");
   await f.locator("[name=reserved]").fill("2");
   await f.locator("[name=reserveSelf]").check();
@@ -48,11 +49,10 @@ export async function runConnectedFlow(options) {
   await f.locator("[name=reserved]").fill("0");
   await click(host, ".hostExtras summary");
   await f.locator("[data-session-ward]").selectOption({ index: 1 });
-  const venue = await f
-    .locator("#session-directory option")
-    .first()
-    .getAttribute("value");
+  await f.locator('[role=option]').first().click();
+  const venue=await f.locator('[name=venue]').inputValue();
   assert.ok(venue);
+  assert.match(await f.locator("[data-venue-area]").innerText(),/世田谷区|Setagaya/);
   for (const [name, value] of Object.entries({
     title: "Private session",
     venue,
