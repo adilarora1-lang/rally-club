@@ -20,6 +20,18 @@ Choose a level and range, then select days and a start time. Leave the days blan
 
 The finder sends one `area` parameter per place and one `window` per group of days and times. Simple time searches still use `when`. Migration `0016_finder_preferences` adds a nullable preferences column to `finder_places`. Older saved lists only replace places until the player updates them.
 
+### Game alerts
+
+Sign in, save preferences in **Find a game**, then open **Game alerts** and choose **Turn on game alerts**. No public profile is required. The inbox tracks new matching public games, session slots and explicitly released spare places. Each alert uses the saved locations, level range and Tokyo start times. Temporary date and format filters are ignored. Home and Find a game check for unread matches every minute while visible. **Mark all as read** syncs across devices.
+
+**Enable on this device & send a test** requests browser permission and sends a test notification. On iPhone or iPad, use Safari’s **Share → Add to Home Screen** on iOS or iPadOS 16.4 or later. Launch Rally Club from that icon and sign in before enabling device notifications. See [WebKit’s Home Screen guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/). Use a personal device. Alerts can arrive while signed out. Opening a notification still requires the matching signed-in account.
+
+Device alerts are optional and limited to five subscriptions per account. Each new post can trigger one push per device, even if several courts match. Notifications contain generic text. Tap to open the inbox and check current availability. Device delivery depends on browser and network support. No push retries are scheduled. An expired subscription is removed when the provider returns 404 or 410.
+
+Changing the saved filters starts a fresh inbox. **Turn off this device** keeps the in-app inbox and other devices. **Turn off all saved search alerts** clears delivery subscriptions and the inbox while keeping the search. Deleting preferences turns off these alerts. Separate player availability and waitlist settings are unaffected.
+
+Migration `0017_finder_alerts` adds the public post index, account cursors, device subscriptions and a deployment-specific Web Push signing key generated in D1 on first request. Treat those tables as private. No keys belong in the client bundle, repository or logs. The service worker only handles push and notification clicks. It does not cache pages or private API responses.
+
 ### Maintaining the directory
 
 When changing an entry, check the specific tennis entrance with the facility, update both station spellings and retain the original Japanese venue name for existing invitations. Run `npm run build`, `node --test tests/*.test.mjs tests/e2e/audit-worker.mjs` and the venue flow in `scripts/player-e2e.mjs`. Automated directory tests cover matching and translation consistency. They do not verify travel times or station proximity.
