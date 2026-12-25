@@ -18,7 +18,10 @@ import {
 
 import { runVenueFlow, runPlacesFlow } from "../tests/e2e/venue-flow.mjs";
 
+import { runGameAlertsFlow } from "../tests/e2e/game-alerts-flow.mjs";
+
 const flows = {
+  alerts: runGameAlertsFlow,
   venue: runVenueFlow,
   places: runPlacesFlow,
   connected: runConnectedFlow,

@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 const root = new URL("../dist/", import.meta.url);
 const mime = {
   js: "text/javascript;charset=utf-8",
+  webmanifest: "application/manifest+json",
   css: "text/css;charset=utf-8",
   html: "text/html;charset=utf-8",
   jpg: "image/jpeg",
@@ -32,6 +33,9 @@ const paths = [
   "app.js",
   "courts.js",
   "accounts.js",
+  "game-alerts.js",
+  "push-worker.js",
+  "rally.webmanifest",
   "levels.js",
   "areas.js",
   "player-review.js",
@@ -58,6 +62,13 @@ for (const p of paths) {
     (p.endsWith(".mp4") ? bytes : gzipSync(bytes, { level: 9 })).toString("base64"),
   ];
 }
+const pushLicense = await Promise.all(["@block65/webcrypto-web-push/LICENSE.md","uint8array-extras/license"]
+  .map(path=>readFile(new URL("../node_modules/"+path,import.meta.url),"utf8")));
+const push = await build({
+  stdin:{contents:'export {buildPushPayload} from "@block65/webcrypto-web-push"',resolveDir:fileURLToPath(root)},
+  bundle:true,format:"iife",globalName:"webPush",platform:"browser",write:false,
+  banner:{js:"/*! "+pushLicense.join("\n")+" */"}
+});
 const api = await readFile(
   new URL("../worker/api.mjs", import.meta.url),
   "utf8",
@@ -76,6 +87,7 @@ await writeFile(
     (await readFile(new URL("../worker/leagues.mjs",import.meta.url),"utf8")) + "\n" + api +
     "\n" +
     (await readFile(new URL("../worker/videos.mjs", import.meta.url), "utf8")) +
+    "\n"+push.outputFiles[0].text+"\n"+(await readFile(new URL("../worker/game-alerts.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/profiles.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/line.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/availability.mjs",import.meta.url),"utf8")) +
