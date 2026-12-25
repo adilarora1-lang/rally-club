@@ -12,6 +12,7 @@ const mime = {
   ttf: "font/ttf",
   txt: "text/plain",
   webm: "video/webm",
+  mp4: "video/mp4",
 };
 // Bundle the optional local decoder and retain the license and source location.
 const license = await readFile(new URL("../node_modules/mediabunny/LICENSE", import.meta.url), "utf8");
@@ -24,6 +25,9 @@ await build({
 const paths = [
   "court-decoder.js",
   "index.html",
+  "review.html",
+  "review.js",
+  "review-data.js",
   "style.css",
   "app.js",
   "courts.js",
@@ -48,9 +52,10 @@ const paths = [
 ];
 const files = {};
 for (const p of paths) {
+  const bytes = await readFile(new URL(p, root));
   files["/" + p] = [
     mime[p.split(".").pop()],
-    gzipSync(await readFile(new URL(p, root)), { level: 9 }).toString("base64"),
+    (p.endsWith(".mp4") ? bytes : gzipSync(bytes, { level: 9 })).toString("base64"),
   ];
 }
 const api = await readFile(
