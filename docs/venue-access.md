@@ -12,9 +12,13 @@ In **Find a game**, type either language and select a venue, area or station, or
 
 Choose as many suggestions as you need, or type a custom place and tap **Add**. Tap **Search** to find games at any of the selected places. Date, time, format and level still apply to every match. A court listed under two of your choices appears once. Remove individual places with × or use **Clear** to start again.
 
-**Save my places** keeps one reusable list. Signed-in players can use it on another device without creating a public profile. Guests can save it in the current browser. **Use my places** searches those locations with the current date, time, format and level filters. **Manage** shows the saved list and lets you replace or delete it. Clearing a search leaves the saved list intact. Saving places does not publish availability or turn on alerts.
+### Save a weekly search
 
-The finder sends one `area` query parameter per place. Existing single-location queries still work. Migration `0015_finder_places` stores the private list independently of player profiles and invitations.
+Choose a level and range, then select days and a start time. Leave the days blank to include every day or select **Any time** to search whole days. **Add another time** lets you combine weekday evenings with Saturday mornings. Each row stays together. For custom hours, 09:30 to 11:00 matches games starting at or after 09:30 and before 11:00 in Tokyo, even if play ends later.
+
+**Save preferences** keeps one private set of places, level, range and weekly hours. Any of these can be left open. **Use my preferences** runs that search with the current date and format. **Manage** shows the saved choices and lets you replace or delete them. Clearing the search keeps your preferences. Signed-in players can reuse them across devices. Guest saves stay in the current browser. Saving a search leaves your profile, availability and alerts unchanged.
+
+The finder sends one `area` parameter per place and one `window` per group of days and times. Simple time searches still use `when`. Migration `0016_finder_preferences` adds a nullable preferences column to `finder_places`. Older saved lists only replace places until the player updates them.
 
 ### Maintaining the directory
 
