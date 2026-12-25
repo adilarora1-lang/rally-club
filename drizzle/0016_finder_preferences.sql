@@ -1,0 +1,1 @@
+ALTER TABLE `finder_places` ADD `preferences` text;
