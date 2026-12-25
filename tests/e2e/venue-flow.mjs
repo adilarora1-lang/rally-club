@@ -134,16 +134,15 @@ export async function runVenueFlow(options) {
   check();
 }
 
-// Saved locations follow a signed-in player, while the date, format and
-// level are chosen afresh on a second device.
+// Saved places, levels and weekly hours follow a player. Date and format stay local.
 export async function runPlacesFlow(options) {
   const {lang,mobile}=options, ja=lang==="ja";
   const {page,go,api,signIn,check}=fixture(options);
   const owner=crypto.randomUUID();
   const first=await page(owner), second=await page(owner,!mobile), host=await page(crypto.randomUUID());
   const date="2099-07-27";
-  const create=async (station,venue,format="singles")=>(await api(host,"games",{
-    hostName:"Host",date,hour:"10:00",duration:60,station,venue,format,level:"5",fee:0,booked:true,
+  const create=async (station,venue,format="singles",hour="10:00",level="5")=>(await api(host,"games",{
+    hostName:"Host",date,hour,duration:60,station,venue,format,level,fee:0,booked:true,
     visibility:"public",open:1,requestKey:crypto.randomUUID()
   },201)).id;
   const a=await create("有明テニスの森駅","有明テニスの森公園");
@@ -151,6 +150,9 @@ export async function runPlacesFlow(options) {
   const c=await create("駒沢大学駅","駒沢オリンピック公園総合運動場");
   const other=await create("新宿駅","Other court");
   const doubles=await create("用賀駅","Doubles court","doubles");
+  const wrongTime=await create("用賀駅","Evening","singles","19:00");
+  const endTime=await create("用賀駅","End","singles","11:00");
+  const wrongLevel=await create("用賀駅","Beginner","singles","10:00","2");
   const input="#finder-location", chips="#finder-selected button";
   await go(first,"play","[data-save-places]");
   for (const [term,kind] of [["有明テニスの森公園","venue"],["Yoga Station","station"],["世田谷区","area"]]) {
@@ -162,6 +164,19 @@ export async function runPlacesFlow(options) {
   assert.equal(await first.locator(chips).count(),3);
   await first.fill("#filters [name=date]","2099-07-28");
   await first.selectOption("#filters [name=format]","practice");
+  await first.selectOption("#filters [name=level]","6");
+  await first.selectOption("#filters [name=flex]","1");
+  await first.click('[data-weekday="1"]');
+  await first.click('[data-weekday="3"]');
+  await first.selectOption("#filters [name=when]","custom");
+  await first.fill("[data-from]","09:30");
+  await first.fill("[data-until]","08:00");
+  await first.click("[data-save-places]");
+  assert.equal(await first.locator("[data-until]:invalid").count(),1);
+  await first.fill("[data-until]","11:00");
+  await first.click("[data-add-window]");
+  await first.locator('[data-weekday="6"]').last().click();
+  await first.locator(".weeklyRow select").last().selectOption("evening");
   await first.click('.langs [data-v="'+(ja?"en":"ja")+'"]');
   await visible(first,"[data-save-places]");
   assert.equal(await first.locator(chips).count(),3);
@@ -170,6 +185,8 @@ export async function runPlacesFlow(options) {
   await first.click("[data-save-places]");
   await visible(first,"[data-use-places]");
   await layout(first,ja?"en":"ja");
+  const prefs={level:"6",flex:"1",windows:["13,09:30-11:00","6,evening"]};
+  assert.deepEqual((await api(first,"profiles/places")).preferences,prefs);
   await go(second,"play","[data-use-places]");
   assert.equal(await second.inputValue("#filters [name=date]"),"");
   assert.equal(await second.inputValue("#filters [name=format]"),"");
@@ -178,9 +195,15 @@ export async function runPlacesFlow(options) {
   await second.click("[data-use-places]");
   const listing=id=>'#public-games .finder-row a[href="#live/'+id+'"]';
   for (const id of [a,b,c]) await visible(second,listing(id));
-  for (const id of [other,doubles]) assert.equal(await second.locator(listing(id)).count(),0);
+  assert.equal(await second.inputValue("#filters [name=level]"),"6");
+  assert.equal(await second.inputValue("#filters [name=flex]"),"1");
+  assert.equal(await second.locator("[data-from]").first().inputValue(),"09:30");
+  assert.equal(await second.locator(".weeklyRow select").last().inputValue(),"evening");
+  assert.equal(await second.locator('[data-weekday][aria-pressed=true]').count(),3);
+  for (const id of [other,doubles,wrongTime,wrongLevel,endTime]) assert.equal(await second.locator(listing(id)).count(),0);
   await layout(second,lang);
   await second.locator(chips).nth(1).click();
+  await second.locator("[data-remove-window]").last().click();
   await second.click("#filters button.primary");
   await visible(second,listing(a));
   assert.equal(await second.locator(listing(b)).count(),0);
@@ -188,14 +211,19 @@ export async function runPlacesFlow(options) {
   await second.click("[data-manage-places]");
   const updated=second.waitForResponse(r=>r.url().endsWith("/api/profiles/places") && r.request().method()==="POST");
   await second.click("[data-save-places]");
-  assert.equal((await (await updated).json()).places.length,2);
+  const updatedBody=await (await updated).json();
+  assert.equal(updatedBody.places.length,2);
+  assert.deepEqual(updatedBody.preferences.windows,["13,09:30-11:00"]);
   await first.reload();
   await visible(first,"[data-use-places]");
   await first.click("[data-use-places]");
   assert.equal(await first.locator(chips).count(),2);
   await first.click('#filters [data-a="quickdate"][data-v="tomorrow"]');
   assert.equal(await first.locator(chips).count(),2);
+  assert.equal(await first.inputValue("[data-from]"),"09:30");
   await first.click('[data-a="resetfilters"]');
+  assert.equal(await first.inputValue("#filters [name=level]"),"");
+  assert.equal(await first.inputValue("#filters [name=when]"),"");
   assert.equal(await first.locator(chips).count(),0);
   await visible(first,"[data-use-places]");
   await signIn(second,crypto.randomUUID());

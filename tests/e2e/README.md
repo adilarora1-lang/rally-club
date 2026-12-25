@@ -25,7 +25,7 @@ Use `chrome` for installed Chrome or `chromium` for Playwright Chromium. With no
 Each engine runs seven journeys with Japanese and English at 375 × 812 touch and 1440 × 900 desktop, Tokyo time. Each journey gets fresh browser contexts. Only the test clients simulate signed-in accounts. Browser routing blocks off-origin traffic including model downloads. No invitation, calendar or LINE action needs external delivery. The video is a bundled animated point.
 
 - `E2E_FLOW=connected` follows the home page choices, court directory, host reservation, public spare, guest booking, calendar privacy, withdrawal, revocation and repeat form.
-- `E2E_FLOW=venue,places` checks location suggestions in both languages, overlapping and mixed location searches, guest saves, account changes and cross-device saved places.
+- `E2E_FLOW=venue,places` checks location suggestions in both languages, overlapping and mixed location searches, guest saves, account changes and cross-device saved searches with level ranges, custom hours and different days. It also checks that changing language keeps edits and that a saved search leaves the current date and format intact.
 - `E2E_FLOW=discovery` checks overlapping player windows, a matching game alert, finder drafts, invitations, acceptance and opting out.
 - `E2E_FLOW=scanner` runs the local scanner on a bundled doubles animation. It checks manual identity, review controls when suggestions are available, singles court setup, unavailable model fallback and confirmed stats.
 - `E2E_FLOW=focus` checks practice cues across a change of account in the same browser.
