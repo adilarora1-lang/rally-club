@@ -94,7 +94,7 @@ function videoHub() {
     <section class="reviewHero"><div class="stack">
       <h2>${txt("ラリーをもう一度","Replay the rallies that matter")}</h2>
       ${meta(txt("音や動きからラリーの候補を探します。映像で確認したショットや結果を記録し、次の練習に活かしましょう。","Find rallies from sound and movement. Confirm shots and outcomes to build your stats and choose a drill."))}
-      <div class="actions">${btn(txt("試合動画を選ぶ","Choose a match video"),"upload","lime")}${btn(txt("デモを試す","Try a demo"),"sample","ghost")}</div>
+      <div class="actions">${btn(txt("試合動画を選ぶ","Choose a match video"),"upload","lime")}${videoDemoLinks("ghost")}</div>
       ${videoPrivacy()}
     </div></section>
     <div class="matchFormats">

@@ -333,16 +333,13 @@ function leagueCard() {
     "</div>"
   );
 }
+function videoDemoLinks(primary="primary") {
+  return `<a class="btn ${primary}" href="review.html?lang=${lang}#practice">${txt("練習デモを見る","Try the practice demo")}</a>
+  <a class="btn ${primary==="ghost"?"ghost":""}" href="review.html?lang=${lang}#singles">${txt("試合デモを見る","Watch singles")}</a>`;
+}
 function replayCard() {
-  return (
-    '<div class="card pad"><div class="sectionhead"><h3>' +
-    txt("マッチレビュー", "Match review") +
-    '</h3><span class="demoTag">' +
-    txt("サンプル", "Sample") +
-    '</span></div><button class="rallycard" data-a="sample"><span class="thumb"><span class="playicon">▶</span></span><span><strong>Adil vs Yui</strong>' +
-    meta(txt("ポイント再生 · 0:57", "Point replay · 0:57")) +
-    "</span></button></div>"
-  );
+  return `<div class="card pad stack"><h3>${txt("動画で振り返る","Video review")}</h3>
+    <div class="actions">${videoDemoLinks()}</div></div>`;
 }
 let finderOwner = "";
 function recentFinderFilters() {
@@ -443,27 +440,29 @@ function organisePreview() {
     <div class="actions">${link(txt("キャンセル待ちを試す", "Try the waitlist"),"session/demo")}${link(txt("リーグに参加・作成", "Join or start a league"),"clubs","link")}</div>
   </div>${waitlistPreview()}</section>`;
 }
+const practiceJumps = [0, 12, 17];
+const practiceLabel = i => [txt("1本目","First swing"),txt("低い打点","Low ball"),txt("ワイド","Wide ball")][i];
 function analysisPreview() {
   return `<section class="section homeStory">
     <div class="stack">
-      <h2>${txt("得点もミスも、動画で振り返る","See where you win and lose points")}</h2>
-      <p>${txt("AIがラリーの候補を提案。選手と結果を確認すると、記録したウィナーやミスをその場面から再生できます。", "AI suggests rallies to check. Confirm the player and outcome, then replay the winners and errors you logged.")}</p>
-      ${btn(txt("試合の分析例を見る","Explore a match analysis"),"sample","primary")}
+      <h2>${txt("バックハンド30本を見比べる","Compare 30 backhands")}</h2>
+      <p>${txt("実際の練習動画で、AIが見つけた打点をスローで確認。試合デモでは、検出から漏れたショットも見比べられます。","Jump straight to a swing and compare contact heights in slow motion. Then watch three singles rallies and see which shots the scanner missed.")}</p>
+      <div class="actions">${videoDemoLinks()}</div>
     </div>
     <div class="exampleReplay card">
-      <video controls playsinline muted preload="metadata" aria-label="${txt("アニメーションによるシングルスの試合例","Animated singles example")}" src="assets/sample.webm"></video>
-      <div class="pad stack"><h3>${txt("シングルスのデモ · 参考記録", "Singles demo · Example points")}</h3>
-        <div class="actions">${[0,1,2].map(i=>btn(time(start(i))+" · "+pointName(i),"previewpoint","small",i)).join("")}</div>
-        <p class="meta" role="status">${txt("アニメーションです。上のボタンで再生位置を選べます。","Choose a point to replay in the animation.")}</p>
+      <video controls playsinline muted preload="none" poster="assets/backhands0.jpg" aria-label="${txt("バックハンドの練習動画","Backhand practice")}" src="assets/backhands.mp4"></video>
+      <div class="pad stack"><h3>${txt("練習デモ · バックハンド","Practice demo · Backhands")}</h3>
+        <div class="actions">${practiceJumps.map((t,i)=>btn(time(t)+" · "+practiceLabel(i),"previewpoint","small",i)).join("")}</div>
+        <p class="meta" role="status">${txt("場面を選んで再生。音声はありません。","Pick a moment to replay. Video has no sound.")}</p>
       </div>
     </div></section>`;
 }
 function playExamplePoint(i) {
   const player = $(".exampleReplay video");
   if (!player || ![0,1,2].includes(i)) return;
-  player.currentTime = start(i);
+  player.currentTime = practiceJumps[i];
   const status = $(".exampleReplay [role=status]");
-  status.textContent = pointName(i) + " · " + time(start(i));
+  status.textContent = practiceLabel(i) + " · " + time(practiceJumps[i]);
   player.play().catch(() => {
     status.textContent = txt("動画の再生ボタンを押してください。", "Use the video’s play button to start.");
   });
@@ -1505,7 +1504,7 @@ function review() {
         filter === "all" || (filter === "long" ? i === 0 : types[i] === filter),
     );
   return (
-    '<div class="review"><section class="stack"><video id="replay" class="player" controls playsinline preload="metadata" src="assets/sample.webm"></video><p class="notice">' +
+    '<div class="actions">' + videoDemoLinks() + '</div><div class="review"><section class="stack"><video id="replay" class="player" controls playsinline preload="metadata" src="assets/sample.webm"></video><p class="notice">' +
     txt(
       "サンプル映像：ポイント再現アニメーション。AIによる選択と統計はデモ例です。",
       "Sample recording: animated point reconstruction. AI selections and statistics are demo examples.",

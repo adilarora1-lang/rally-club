@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><meta name="referrer" content="no-referrer" />
+  <title>Rally Club • 動画レビュー</title>
+  <style>
+    @font-face {
+      font-family: DM;
+      src: url(assets/dm-sans.ttf);
+    }
+    @font-face {
+      font-family: BC;
+      src: url(assets/barlow-condensed-bold.ttf);
+      font-weight: 700;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f8faf7;
+      color: #16342a;
+      font:
+        16px/1.5 DM,
+        "Hiragino Sans",
+        sans-serif;
+      --green: #123f32;
+      --acid: #ddf45b;
+      --line: #dbe4da;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      background: white;
+    }
+    nav,
+    main {
+      width: min(1180px, 93%);
+      margin: auto;
+    }
+    nav,
+    .row,
+    .bar,
+    .mini,
+    .mode,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    nav {
+      height: 72px;
+    }
+    .brand,
+    h1,
+    h2,
+    .num {
+      font:
+        700 30px/1 BC,
+        sans-serif;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    .brand {
+      gap: 9px;
+    }
+    nav .hint {
+      border-left: 1px solid var(--line);
+      padding-left: 18px;
+      margin-left: 6px;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      font-weight: 650;
+      font-size: 14px;
+      background: white;
+      border: 1px solid var(--line);
+      padding: 10px 15px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.18s;
+    }
+    button:hover {
+      border-color: #477961;
+      background: #f4f8ed;
+    }
+    button:focus-visible {
+      outline: 3px solid #44896b;
+      outline-offset: 2px;
+    }
+    #lang {
+      margin-left: auto;
+    }
+    .bar {
+      justify-content: space-between;
+      margin: 30px 0 22px;
+    }
+    .mode {
+      padding: 4px;
+      background: #e7ede7;
+      border-radius: 13px;
+      gap: 3px;
+    }
+    .mode button {
+      background: none;
+      border: 0;
+      padding: 12px 22px;
+    }
+    .mode button.on {
+      background: var(--green);
+      color: white;
+    }
+    .kicker {
+      font:
+        700 11px/1.4 DM,
+        sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 0.13em;
+      color: #47705f;
+    }
+    .kicker i {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin-right: 6px;
+      border-radius: 50%;
+      background: #9bb631;
+    }
+    .hint,
+    small,
+    footer {
+      font-size: 14px;
+      color: #547063;
+    }
+    h1 {
+      font-size: clamp(38px, 4vw, 55px);
+      margin-top: 7px;
+    }
+    h2 {
+      font-size: 27px;
+    }
+    html[lang="ja"] h1 {
+      font: 800 clamp(25px, 3vw, 38px) / 1.3 sans-serif;
+    }
+    html[lang="ja"] h2 {
+      font: 700 21px/1.3 sans-serif;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.94fr 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+    .panel,
+    .viewer {
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      overflow: hidden;
+      background: white;
+    }
+    .viewer {
+      background: var(--green);
+      color: white;
+      border: 0;
+    }
+    video {
+      width: 100%;
+      aspect-ratio: 16/9;
+      background: #102b26;
+      display: block;
+      object-fit: contain;
+    }
+    .row {
+      padding: 13px 16px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .row button {
+      color: white;
+      background: #ffffff0b;
+      border-color: #ffffff47;
+      padding: 9px 13px;
+    }
+    .row button:hover,
+    .row .on {
+      background: #ffffff30;
+    }
+    .row .play {
+      background: var(--acid);
+      color: #102f23;
+    }
+    .clock {
+      margin-left: auto;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .panel {
+      padding: 20px;
+    }
+    .choices {
+      display: grid;
+      gap: 8px;
+      margin: 15px 0;
+    }
+    .choice {
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 11px;
+      width: 100%;
+      line-height: 1.35;
+    }
+    .choice img {
+      display: block;
+      width: 88px;
+      aspect-ratio: 16/10;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+    .choice.on {
+      background: #f6fccf;
+      border-color: #adc63b;
+    }
+    .choice small {
+      display: block;
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    p {
+      margin: 6px 0 0;
+    }
+    .cue {
+      padding-top: 15px;
+      border-top: 1px solid var(--line);
+      font-size: 15px;
+      min-height: 118px;
+    }
+    .cue b {
+      font-size: 17px;
+      display: block;
+      margin: 4px 0;
+    }
+    .mini {
+      margin: 16px 0 0;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0;
+    }
+    .mini div {
+      padding: 0 15px;
+      border-left: 1px solid var(--line);
+    }
+    .mini div:first-child {
+      border: 0;
+      padding-left: 0;
+    }
+    .num {
+      font-size: 34px;
+      display: block;
+      margin-bottom: 3px;
+    }
+    #evidence {
+      margin: 20px 0;
+      padding: 20px 24px;
+    }
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin: 14px 0 0;
+    }
+    .tags button {
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      padding: 8px 12px;
+    }
+    .tags .on {
+      background: var(--acid);
+      border-color: transparent;
+    }
+    .tags .extra {
+      border-style: dashed;
+    }
+    .audit {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-size: 14px;
+    }
+    .audit p {
+      margin: 7px 0;
+    }
+    footer {
+      padding-bottom: 28px;
+    }
+    #note {
+      max-width: 77ch;
+      margin: 9px 0 0;
+      color: #405f51;
+    }
+    #chips {
+      margin-top: 12px;
+    }
+    @media (max-width: 940px) {
+      .grid {
+        grid-template-columns: 1fr 320px;
+        gap: 12px;
+      }
+      .panel {
+        padding: 14px;
+      }
+      .choice img {
+        width: 66px;
+      }
+      .clock {
+        font-size: 12px;
+      }
+      .row button {
+        padding: 8px 10px;
+      }
+      .mini small {
+        font-size: 12px;
+      }
+      .mini div {
+        padding: 0 9px;
+      }
+    }
+    @media (max-width: 780px) {
+      nav {
+        height: 60px;
+      }
+      .brand {
+        font-size: 24px;
+      }
+      .brand img {
+        width: 30px;
+      }
+      nav .hint {
+        display: none;
+      }
+      .bar {
+        display: flex;
+        align-items: stretch;
+        flex-direction: column-reverse;
+        gap: 18px;
+        margin: 16px 0;
+      }
+      .mode button {
+        flex: 1;
+        padding: 10px 6px;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .row {
+        padding: 10px;
+        gap: 6px;
+      }
+      .row button {
+        font-size: 13px;
+        padding: 10px;
+      }
+      .mini {
+        margin: 12px 0 3px;
+      }
+      .num {
+        font-size: 26px;
+      }
+      .choice img {
+        width: 84px;
+      }
+      .cue {
+        min-height: 0;
+      }
+      .clock {
+        font-size: 11px;
+      }
+      #evidence {
+        padding: 16px;
+        margin: 14px 0;
+      }
+      .tags button {
+        padding: 10px 9px;
+      }
+      .panel {
+        border-radius: 13px;
+      }
+      h1 {
+        font-size: 36px;
+      }
+      .viewer {
+        border-radius: 13px;
+      }
+    }
+    @media (max-width: 380px) {
+      .clock {
+        display: none;
+      }
+    }
+    .stage {
+      overflow: hidden;
+      position: relative;
+    }
+    .stage.zoom video {
+      transform: scale(2.55);
+      transform-origin: 14% 35%;
+    }
+    .stage #pause {
+      display: none;
+    }
+    .stage.zoom #pause {
+      display: block;
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background: #123f32d9;
+      color: white;
+      border: 0;
+    }
+    .tags button.extra {
+      border-color: #558367;
+      color: #174d36;
+    }
+    .tags button {
+      font-size: 14px;
+    }
+    .tags button small {
+      font-size: 11px;
+    }
+    .group {
+      width: 100%;
+      margin-top: 4px;
+      font-size: 14px;
+      font-weight: 650;
+    }
+    .tags .group:first-child {
+      margin-top: 0;
+    }
+    button[hidden] {
+      display: none;
+    }
+    @media (max-width: 520px) {
+      .row {
+        gap: 5px;
+        padding: 10px 7px;
+      }
+      .row button {
+        font-size: 12px;
+        padding: 9px 8px;
+      }
+      .clock {
+        font-size: 11px;
+      }
+    }
+    @media (max-width: 405px) {
+      .clock {
+        display: block;
+        width: 100%;
+        text-align: center;
+      }
+    }
+    .mini.panel {
+      padding: 15px 16px;
+    }
+    @media (max-width: 540px) {
+      .kicker {
+        font-size: 10px;
+        letter-spacing: 0.08em;
+      }
+      .clock {
+        width: auto;
+        display: block;
+        font-size: 10px;
+      }
+      .row {
+        gap: 5px;
+      }
+      .row button {
+        padding: 10px 9px;
+      }
+    }
+    @media (max-width: 356px) {
+      .clock {
+        width: 100%;
+      }
+    }
+    @media (max-width: 410px) {
+      html[lang="ja"] .clock {
+        width: 100%;
+      }
+    }
+    .brand,
+    #subtitle {
+      color: inherit;
+      text-decoration: none;
+    }
+    #subtitle {
+      font-size: 14px;
+      font-weight: 650;
+    }
+    #subtitle:hover {
+      text-decoration: underline;
+    }
+    nav {
+      gap: 10px;
+    }
+    @media (max-width: 400px) {
+      .brand {
+        font-size: 20px;
+        gap: 6px;
+      }
+      #lang {
+        padding: 9px;
+      }
+      #subtitle {
+        font-size: 12px;
+      }
+    }
+    .failure {
+      padding: 12px;
+      margin: 0;
+    }
+    .row .play:hover {
+      color: #fff;
+    }
+  </style>
+  <header>
+    <nav>
+      <a href="/" id="home" class="brand"
+        ><img src="assets/mark.svg" width="36" alt="" />RALLY CLUB</a
+      ><a href="/#video" id="subtitle"></a><button id="lang"></button>
+    </nav>
+  </header>
+  <main>
+    <div class="bar">
+      <div>
+        <div id="context" class="kicker"></div>
+        <h1 id="title"></h1>
+      </div>
+      <div id="modes" class="mode"></div>
+    </div>
+    <div class="grid">
+      <div>
+        <section class="viewer">
+          <div class="stage">
+            <video controls muted playsinline preload="auto" id="video"></video
+            ><button id="pause"></button>
+          </div>
+          <p class="failure" hidden id="failure" role="alert"></p>
+          <div class="row">
+            <button id="replay" class="play"></button
+            ><button id="slow">½×</button><button id="loop"></button
+            ><button id="zoom"></button><span class="clock" id="clock"></span>
+          </div>
+        </section>
+        <div id="stats" class="mini panel"></div>
+      </div>
+      <section class="panel">
+        <h2 id="pickHead"></h2>
+        <div id="picks" class="choices"></div>
+        <div class="cue" id="cue"></div>
+      </section>
+    </div>
+    <section class="panel" id="evidence">
+      <h2 id="explore"></h2>
+      <p id="note"></p>
+      <div class="tags" id="marks"></div>
+      <div id="audit" class="audit"></div>
+    </section>
+    <a
+      id="studio"
+      href="/#video"
+      class="brand"
+      style="font-size: 20px; margin-bottom: 18px"
+    ></a>
+    <footer id="footer"></footer>
+  </main>
+  <script src="review-data.js"></script>
+  <script src="review.js"></script>
+</html>
