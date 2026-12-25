@@ -208,4 +208,5 @@ export const lineWaitlist = sqliteTable("line_waitlist", {
 export const finderPlaces = sqliteTable("finder_places", {
   owner: text("owner").primaryKey(),
   places: text("places").notNull(),
+  preferences: text("preferences"),
 });
