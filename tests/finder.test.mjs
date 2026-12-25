@@ -35,6 +35,9 @@ test("new public slots use the same station, venue, level and time rules as publ
     ...["Yoga","Yoga Station","用賀","用賀駅","世田谷","Setagaya"].map(area=>["area="+area,1]),
     ["area=Ueno&area=Yoga&area=用賀駅",1],["area=Ueno&area=上用賀",0],
     ["area=Kamiyoga",0],["level=5",0],["level=5&flex=1",1],["level=4&flex=1",0],["level=4&flex=2",1],
+    ["window=0,evening",1],["window=0,",1],["window=6,",0],["window=,18:00-18:15",1],
+    ["window=0,17:00-18:00",0],["window=0,am&window=1,evening",0],["window=0,evening&window=6,am",1],
+    ["window=1,evening&window=0,evening&area=Shibuya",0],["window=0,malformed",0],
     ["when=am",0],["when=pm",1],["when=afternoon",0],["when=evening",1],
     ["format=practice",0],["format=doubles",1],["date=2099-01-03&date="+date,1],["date=2099-01-05",0],
   ]) {
@@ -120,6 +123,12 @@ test("a Japanese directory choice stays discoverable by its English label and wa
     assert.equal((await response.json()).items.length,expected,area);
   }
   const ctx=context();
+  const query=ctx.finderParams({areas:["Koto","Shibuya"],windows:["0,am","1,evening"]});
+  assert.deepEqual(query.getAll("window"),["0,am","1,evening"]);
+  assert.equal((await (await viewer("/public?"+query)).json()).items.length,0);
+  assert.deepEqual([...ctx.nearestAlternatives([{...slot,venue:"有明テニスの森公園"}],query)[0].changes],["when"]);
+  query.append("window","60,18:00-21:00");
+  assert.equal((await (await viewer("/public?"+query)).json()).items.length,1);
   assert.equal(ctx.publicAreaFilter("有明テニスの森公園")("Ariake Tennis Park"), true);
   assert.notEqual(ctx.areaKeys("Ariake")[0],ctx.areaKeys("Koto")[0]);
 });

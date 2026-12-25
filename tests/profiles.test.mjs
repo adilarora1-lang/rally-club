@@ -375,3 +375,28 @@ test("saved places belong to one signed-in account and never appear in profile, 
   assert.equal((await api("/places","one",{...body,places:[]})).status,200);
   assert.deepEqual((await (await api("/places","one")).json()).places,[]);
 });
+
+test("private finder preferences support weekly hours without places and reject malformed updates",async t=>{
+  const {api,db}=await profileTestApi();
+  t.after(()=>db.close());
+  const get=async (user="one")=>(await api("/places",user)).json();
+  const initial=await get();
+  const preferences={level:"6",flex:"1",windows:["135,18:15-21:30","60,am"]};
+  const body={...initial,preferences};
+  const post=values=>api("/places","one",values);
+  assert.equal((await post({...body,preferences:{...preferences,format:"singles",date:"2099-07-27"}})).status,200);
+  assert.deepEqual(await get(),body);
+  assert.equal((await get("two")).preferences,undefined);
+  assert.equal((await api("/places","two",body)).status,409);
+  for(const bad of [{level:5},{level:"10"},{flex:"3"},{windows:null},{windows:[123]},
+    ...["7,evening","1,24:00-25:00","0,09:60-12:00","5,11:00-10:00","1,12:00-12:00",",","3,afternoons"].map(w=>({windows:[w]}))])
+    assert.equal((await post({...body,preferences:{...preferences,...bad}})).status,400);
+  assert.deepEqual(await get(),body);
+  await post({...initial,places:["Yoga"]});
+  assert.deepEqual(await get(),{...body,places:["Yoga"]});
+  await api("/me","one",{name:"Player",years:3,level:"4",listed:true});
+  for (const path of ["/me","/discovery","/friends",""])
+    assert.doesNotMatch(await (await api(path,"one")).text(),/18:15|21:30|Yoga/);
+  await post(initial);
+  assert.deepEqual(await get(),initial);
+});
