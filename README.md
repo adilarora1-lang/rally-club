@@ -18,6 +18,8 @@ The waitlist takes about 30 seconds. Join the queue for a full court, simulate M
 
 [![Four stages of the practice court, from joining a full court’s waitlist to accepting a released place](docs/waitlist.gif)](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo)
 
+Save your favourite places, level range and weekly playing times in **Find a game** while signed in. Turn on [**Game alerts**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#alerts) to see new public games with open spots that match. You can also enable notifications on each device and send yourself a test. Your saved search stays private.
+
 ## What I built and why
 
 I set the product requirements and used Codex to implement, test and deploy the app. Three decisions shaped it.
