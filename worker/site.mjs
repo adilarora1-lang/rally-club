@@ -10,7 +10,14 @@ export default {
     if (pathname.startsWith("/api/")) {
       const hook=pathname==="/api/line/webhook";
       if(pathname==="/api/line/tick")return lineEndpoint(request,env,pathname);
-      const result=hook?await lineEndpoint(request,env,pathname):await gamesAPI(request,env);
+      let posted;
+      const result=hook?await lineEndpoint(request,env,pathname):await gamesAPI(request,env,ref=>{posted=ref;});
+      if (posted) {
+        const delivery=dispatchFinderPush(env.DB,posted,new URL(request.url).origin)
+          .catch(()=>console.warn("Game push unavailable"));
+        if (ctx?.waitUntil) ctx.waitUntil(delivery);
+        else await delivery;
+      }
       // An immediate cancellation or decline works even without a scheduled tick.
       if(result.ok && lineEnabled(env) &&
          (hook || pathname.startsWith("/api/sessions/") || pathname==="/api/games/mine")){

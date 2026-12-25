@@ -61,7 +61,7 @@ async function sessionView(db, row, who, guest, signedIn, env) {
   return {...d,slots,videos:clips.results,id:row.id,cancelled:!!row.cancelled,host,signedIn,guestHost:signedIn && row.host === guest};
 }
 
-async function courtSessionsAPI(r,db,who,guest,signedIn,env) {
+async function courtSessionsAPI(r,db,who,guest,signedIn,env,onPost) {
   const parts = new URL(r.url).pathname.split("/").slice(3);
   await settleOffers(db);
   if(parts[0]==="public" && parts.length===1 && r.method==="GET")
@@ -84,9 +84,11 @@ async function courtSessionsAPI(r,db,who,guest,signedIn,env) {
         SELECT court_sessions.id,j.key,host,?,1 FROM court_sessions,json_each(?) j
         WHERE court_sessions.id=? AND json_extract(j.value,'$.reserveSelf')=1`)
         .bind(details.hostName,JSON.stringify(v.slots),newId),
+      ...(details.visibility==="public" ? [recordFinderPost(db,newId,"court_sessions")] : []),
     ]);
     const saved=await db.prepare("SELECT id FROM court_sessions WHERE host=? AND request_key=?").bind(who,v.requestKey).first();
     if(!saved) fail("schedule_conflict",409);
+    if (newId===saved.id && details.visibility==="public") onPost(newId);
     return reply(saved,201);
   }
   const [id,action] = parts;
@@ -119,7 +121,8 @@ async function courtSessionsAPI(r,db,who,guest,signedIn,env) {
     if (action==="line-on" || action==="line-off")
       return linePreference(env,id,who,slot,v,action);
     if (action==="publish" || action==="revoke") {
-      await manageSpare(db,row,who,v,slot,action);
+      const published=await manageSpare(db,row,who,v,slot,action);
+      if (published) onPost(published);
     } else if (action==="decline" || action==="leave") {
       if (action==="decline" && !Number.isInteger(v.entry)) fail("no_offer",409);
       if (row.cancelled || slot.start<=Date.now()) fail("closed",409);
@@ -321,6 +324,7 @@ async function manageSpare(db,row,who,v,slot,action) {
   if (v.confirmed!==true || !slot.format || typeof JSON.parse(row.details).booked!=="boolean")
     fail("invalid_session");
   if (slot.start<=Date.now()) fail("closed",409);
+  const token=crypto.randomUUID();
   const [,result]=await db.batch([
     db.prepare(`DELETE FROM spare_places WHERE session=? AND EXISTS(SELECT 1 FROM court_sessions s WHERE s.id=? AND
       json_extract(s.details,'$.slots['||spare_places.slot||'].start')<=?)`).bind(row.id,row.id,Date.now()),
@@ -328,7 +332,9 @@ async function manageSpare(db,row,who,v,slot,action) {
     SELECT ?,id,? FROM court_sessions WHERE id=? AND host=? AND cancelled=0
     AND (SELECT count(*) FROM court_entries WHERE session=? AND slot=?)<?
     ON CONFLICT(session) DO NOTHING`)
-    .bind(crypto.randomUUID(),v.slot,row.id,who,row.id,v.slot,availableCapacity(slot)),
+    .bind(token,v.slot,row.id,who,row.id,v.slot,availableCapacity(slot)),
+    recordFinderPost(db,token,"spare_places"),
   ]);
   if (!result.meta.changes) fail("closed",409);
+  return token;
 }

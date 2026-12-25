@@ -5,6 +5,7 @@ async function profilesAPI(request, env) {
   const db = env.DB;
   const columns = "id,name,years,level";
   try {
+    if (route === "/game-alerts") return await finderAlertsAPI(request,db,owner);
     if (route === "/places") return await savedPlacesAPI(request, db, owner);
     if (route === "/discovery") return await playerDiscoveryAPI(request, db, owner);
     if (route === "/friends") return await profileFriends(request, db, owner);
@@ -108,15 +109,20 @@ async function savedPlacesAPI(request, db, owner) {
         !(places.length || level || windows.length)) fail("invalid_preferences");
     const preferences={level,flex:level?flex:"0",windows:[...new Set(windows)]};
     await db.prepare(`INSERT INTO finder_places(owner,places,preferences) VALUES(?,?,?)
-      ON CONFLICT(owner) DO UPDATE SET places=excluded.places,preferences=excluded.preferences`)
+      ON CONFLICT(owner) DO UPDATE SET places=excluded.places,preferences=excluded.preferences,
+      alerts_after=CASE WHEN alerts_after IS NOT NULL AND (places<>excluded.places OR preferences IS NOT excluded.preferences)
+        THEN (SELECT coalesce(max(seq),0) FROM finder_posts) ELSE alerts_after END`)
       .bind(owner,JSON.stringify(places),JSON.stringify(preferences)).run();
     return reply({scope,places,preferences});
   } else if (places.length) {
     // Older clients can still update just their places.
-    await db.prepare("INSERT INTO finder_places(owner,places) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET places=excluded.places")
+    await db.prepare(`INSERT INTO finder_places(owner,places) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET places=excluded.places,
+      alerts_after=CASE WHEN alerts_after IS NOT NULL AND places<>excluded.places
+        THEN (SELECT coalesce(max(seq),0) FROM finder_posts) ELSE alerts_after END`)
       .bind(owner,JSON.stringify(places)).run();
   } else {
-    await db.prepare("DELETE FROM finder_places WHERE owner=?").bind(owner).run();
+    await db.batch([db.prepare("DELETE FROM finder_devices WHERE owner=?").bind(owner),
+      db.prepare("DELETE FROM finder_places WHERE owner=?").bind(owner)]);
   }
   return reply({scope,places});
 }

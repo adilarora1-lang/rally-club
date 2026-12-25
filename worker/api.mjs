@@ -273,7 +273,7 @@ async function claimGame(db, id, who, guest, before) {
     await db.prepare("SELECT 1 FROM bookings WHERE guest=? AND game=?").bind(guest,id).first())
     await checkBusy(db,keys);
 }
-export async function gamesAPI(r, env) {
+export async function gamesAPI(r, env, onPost=()=>{}) {
   try {
     const url = new URL(r.url),
       method = r.method,
@@ -297,7 +297,7 @@ export async function gamesAPI(r, env) {
     else if (path === "/api/circles") result = await circlesAPI(r,db,account,who);
     else if (path === "/api/sessions" || path.startsWith("/api/sessions/")) {
       if (method === "POST" && !account && !cookie) fail("cookies_required",403);
-      result = await courtSessionsAPI(r,db,who,guest,!!account,env);
+      result = await courtSessionsAPI(r,db,who,guest,!!account,env,onPost);
     }
     else if (path === "/api/games/mine" && method === "GET")
       result = reply(account || cookie ? await personalGames(db, who, guest) : { items: [] });
@@ -309,24 +309,16 @@ export async function gamesAPI(r, env) {
         game = validate(v),
         id = crypto.randomUUID();
       await checkRepeat(db,who,v);
-      await db
-        .prepare(
-          "INSERT INTO games(id,host,request_key,event,starts,capacity,visibility) VALUES(?,?,?,?,?,?,?) ON CONFLICT(host,request_key) DO NOTHING",
-        )
-        .bind(
-          id,
-          who,
-          v.requestKey,
-          JSON.stringify(game),
-          game.starts,
-          game.open,
-          game.visibility,
-        )
-        .run();
+      const create=db.prepare("INSERT INTO games(id,host,request_key,event,starts,capacity,visibility) VALUES(?,?,?,?,?,?,?) ON CONFLICT(host,request_key) DO NOTHING")
+        .bind(id,who,v.requestKey,JSON.stringify(game),game.starts,game.open,game.visibility);
+      if (game.visibility==="public") {
+        await db.batch([create,recordFinderPost(db,id,"games")]);
+      } else await create.run();
       const saved = await db
         .prepare("SELECT id FROM games WHERE host=? AND request_key=?")
         .bind(who, v.requestKey)
         .first();
+      if (saved.id===id && game.visibility==="public") onPost(id);
       result = reply(await view(saved.id), 201);
     } else {
       const match = path.match(
