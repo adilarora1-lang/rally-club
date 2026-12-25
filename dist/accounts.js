@@ -65,6 +65,7 @@ async function bindSavedPlaces(form,display) {
       (guest ? txt("このブラウザのみ","This browser only") : txt("自分だけに表示","Private to you"));
     panel.innerHTML=summary ? `<div class="placeActions">
       <button type="button" class="btn small" data-use-places title="${esc(summary)}">${txt("保存した条件で検索","Use my preferences")}</button>
+      <a class="link" data-game-alerts href="#alerts">${txt("新着ゲーム通知","Game alerts")}</a>
       <button type="button" class="link" data-manage-places aria-expanded="false" aria-controls="place-options">${txt("管理","Manage")}</button>
       </div>
       <div id="place-options" hidden>
@@ -109,14 +110,15 @@ async function bindSavedPlaces(form,display) {
   async function save(preset) {
     const before=presetSummary(saved), after=presetSummary(preset);
     if (before) {
-      const question=after ? txt("保存した条件を次の内容に更新しますか？","Replace your saved preferences with these?") :
-        txt("保存した条件を削除しますか？","Delete these saved preferences?");
+      const question=after ? txt("保存した条件を更新しますか？新着通知もこの条件に切り替わります。","Replace your preferences? Any game alerts will use these new choices.") :
+        txt("保存した条件と新着通知を削除しますか？","Delete these preferences and stop their alerts?");
       if (!confirm(question+"\n"+(after || before))) return;
     }
     for (const button of panel.querySelectorAll("button")) button.disabled=true;
     try {
       pendingPlaceSave=finderPreset(preset);
       saved=await pendingPlaceSave;
+      if (panel.isConnected) mountGameAlerts();
       toast(after ? (guest ? txt("このブラウザに保存しました。","Preferences saved in this browser.") : txt("アカウントに保存しました。","Preferences saved to your account.")) :
         txt("保存を解除しました。","Preferences deleted."));
     } catch {
@@ -130,6 +132,16 @@ async function bindSavedPlaces(form,display) {
     await libraryReady;
     saved=await (pendingPlaceSave || finderPreset());
     show();
+    if (panel.isConnected && qs().get("editSaved")==="1" && presetSummary(saved)) {
+      history.replaceState(null,"","#play");
+      display(finderPlaceLabels(saved.places));
+      if (saved.preferences) {
+        form.elements.level.value=saved.preferences.level;
+        form.elements.flex.value=saved.preferences.flex;
+        form.restoreSchedule(saved.preferences.windows.map(parseFinderWindow).filter(Boolean));
+      }
+      panel.querySelector("[data-manage-places]").click();
+    }
   } catch {
     if (!panel.isConnected) return;
     panel.innerHTML=`<small>${txt("保存した条件を読み込めません。","Saved preferences unavailable.")}</small> <button type="button" class="link">${txt("再試行","Retry")}</button>`;
@@ -210,7 +222,7 @@ function accountScreen(data) {
     (p?.listed ? "checked" : "") +
     ">" +
     txt("プロフィールを公開する", "Make my profile public") +
-    (p?.listed ? meta(txt("非公開にすると空き時間と通知が削除され、誘いも無効になります。","Making your profile private removes your availability, alerts and invitations.")) : "") +
+    (p?.listed ? meta(txt("非公開にすると空き時間とその通知が削除され、誘いも無効になります。保存した検索条件の通知は継続します。","Making your profile private removes availability alerts and invitations. Saved search alerts stay separate.")) : "") +
     "</label>" +
     meta(
       txt(

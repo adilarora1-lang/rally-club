@@ -250,7 +250,7 @@ function nav(mobile = false) {
   const page = route().split("/")[0];
   const items = [
     ["home", "⌂", txt("ホーム", "Home"), ["welcome"]],
-    ["play", "◎", mobile ? txt("募集", "Games") : txt("参加できる募集を探す", "Find a game"), ["live", "session", "players", "player"]],
+    ["play", "◎", mobile ? txt("募集", "Games") : txt("参加できる募集を探す", "Find a game"), ["live", "session", "players", "player","alerts"]],
     ["clubs", "⚑", txt("リーグ", "Leagues"), ["club", "league", "league-preview", "season", "invite"]],
     ["video", "▷", txt("動画", "Video"), ["recording", "watch"]],
     ["profile", "◴", txt("上達の記録", "My progress"), []],
@@ -1964,6 +1964,8 @@ function setPage() {
   else if (p[0] === "season" || (r === "club" && season().online)) out = sharedSeasonPage();
   else if (r === "club") out = club();
   else if (r === "play") out = play();
+  else if (r === "alerts") out = heading(txt("新着ゲーム通知","Game alerts"),link(txt("募集を探す","Find a game"),"play","btn small"))+
+    '<div id="game-alerts" class="stack">'+meta(txt("読み込み中…","Loading…"))+'</div>';
   else if (r === "league") out = leagueForm();
   else if (r === "league-preview") out = previewLeague();
   else if (["account","players","friends"].includes(r) || p[0]==="player") out = '<section id="player-content" aria-live="polite"></section><div class="actions">'+link(txt("練習相手を探す","Find a hitting partner"),"players","link")+link(txt("友だち","Friends"),"friends","link")+link(txt("アカウント","My account"),"account","link")+'</div>';
@@ -1991,6 +1993,7 @@ function render() {
     groupInbox($("#group-inbox"));
   }
   mountAccounts();
+  mountGameAlerts();
   if (route() === "play") mountFinderExtras();
   mountCourtSession();
   mountStudio();
@@ -2716,7 +2719,7 @@ const libraryReady = liveFetch("profiles/me").then(data => {
   const a = document.querySelector(".accountNav");
   if (a) a.textContent = accountLabel();
 }).catch(() => { recordings = null; });
-if (/^(video|plus|profile|recording|home|play|welcome)(\/|$)/.test(route())) libraryReady.then(refresh);
+if (/^(video|plus|profile|recording|home|play|alerts|welcome)(\/|$)/.test(route())) libraryReady.then(refresh);
 else refresh();
 
 async function checkRecordingAccount() {

@@ -1313,3 +1313,12 @@ button svg {
 }
 #my-rallies .point-time {display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:13px;font-variant-numeric:tabular-nums;margin-bottom:6px}
 #my-rallies .point-time button {padding-block:6px}
+
+#game-alert-banner:not(:empty) {margin-block:12px}
+#game-alerts {overflow-wrap:anywhere}
+#game-alerts .alertDevice {border-top:1px solid var(--line);padding-top:14px}
+#game-alerts .alertDevice .btn {justify-self:start}
+#game-alerts .alertNew {background:#ddf45b;color:#123f32;border-radius:5px;padding:3px 8px;font-size:.8rem}
+#game-alerts .finder-row {margin-top:5px}
+#game-alerts [role=status]:empty {display:none}
+#finder-saved [data-game-alerts] {display:inline-flex;align-items:center}

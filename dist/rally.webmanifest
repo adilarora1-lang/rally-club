@@ -1,0 +1,11 @@
+{
+  "name": "Rally Club",
+  "short_name": "Rally Club",
+  "id": "/",
+  "start_url": "/#play",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#123f32",
+  "icons": [{"src": "/assets/mark.svg", "sizes": "any", "type": "image/svg+xml"}]
+}
