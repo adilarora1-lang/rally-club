@@ -209,4 +209,23 @@ export const finderPlaces = sqliteTable("finder_places", {
   owner: text("owner").primaryKey(),
   places: text("places").notNull(),
   preferences: text("preferences"),
+  alertsAfter: integer("alerts_after"),
+  readThrough: integer("read_through").notNull().default(0),
+});
+
+// The sequence marks a post, independent of the scheduled time or a later cancellation.
+export const finderPosts = sqliteTable("finder_posts", {
+  seq: integer("seq").primaryKey({autoIncrement:true}),
+  ref: text("ref").notNull().unique(),
+});
+export const finderDevices = sqliteTable("finder_devices", {
+  endpoint: text("endpoint").primaryKey(),
+  owner: text("owner").notNull().references(()=>finderPlaces.owner,{onDelete:"cascade"}),
+  keys: text("keys").notNull(),
+  language: text("language").notNull(),
+}, t=>[index("finder_device_owner").on(t.owner)]);
+export const finderPushKeys = sqliteTable("finder_push_keys", {
+  id: integer("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
 });
