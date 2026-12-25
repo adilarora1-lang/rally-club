@@ -203,6 +203,7 @@ function finderAreas(filters) {
 function finderParams(filters) {
   const params = new URLSearchParams();
   for (const area of finderAreas(filters)) params.append("area",area);
+  for (const window of filters.windows || []) params.append("window",window);
   for (const key of ["format","when","level","date"])
     if (filters[key]) params.set(key,filters[key]);
   if (filters.level && filters.flex) params.set("flex",filters.flex);
@@ -269,13 +270,14 @@ function nearestAlternatives(items, params) {
   // without claiming a physical distance between stations.
   const dates=params.getAll("date");
   const matches=publicLocationsFilter(params);
+  const weekly=publicWeeklyFilter(params);
   const [from,until]=publicTimeBounds(params.get("when"));
   const levels=publicLevelRange(params);
   const score=g=>{
     const changes=[];
     if (matches && !matches(g)) changes.push("area");
     if (dates.length && !dates.includes(g.date)) changes.push("date");
-    if (g.hour<from || g.hour>=until) changes.push("when");
+    if (g.hour<from || g.hour>=until || (weekly && !weekly(g))) changes.push("when");
     if (params.get("format") && params.get("format")!==g.format) changes.push("format");
     if (levels.length && g.level && !levels.includes(tennisLevel(String(g.level)))) changes.push("level");
     const days = dates.length ? Math.min(...dates.map(d=>Math.abs(Date.parse(d)-Date.parse(g.date))))/86400000 : 0;
@@ -311,7 +313,7 @@ function renderInventory(el) {
       link(txt("すべての募集を見る","See all games"),"play","btn small");
   if (alternatives.length) {
     const labels={area:txt("別のエリア","Different area"),format:txt("別の種目","Different format"),
-      when:txt("別の時間帯","Different time"),date:txt("別の日","Different date"),level:txt("別のレベル","Different level")};
+      when:txt("別の曜日・時間帯","Different day or time"),date:txt("別の日","Different date"),level:txt("別のレベル","Different level")};
     html+=`<section class="finder-alternatives"><h3>${txt("条件を1つ変えると","One filter away")}</h3>
       ${alternatives.map(({g,changes})=>`<div><span class="finder-difference">${labels[changes[0]]}</span>${meta(dayLabel(g.date)+" · "+esc(g.hour)+" · "+esc(g.venue||g.station)+" · "+sessionFormat(g.format)+(g.level?" · "+lvl(String(g.level)):""))}${btn(txt("この条件を外す","Remove this filter"),"broaden","small",changes[0])}</div>`).join("")}</section>`;
   }

@@ -180,7 +180,29 @@ function publicTimeBounds(when) {
     default: return ["00:00","24:00"];
   }
 }
-function publicSessionMatches(item, params, matches=publicLocationsFilter(params)) {
+// Each window pairs weekdays (Sunday = 0) with a Tokyo start-time range.
+// Empty days mean every day. Empty time means the whole day.
+function parseFinderWindow(value) {
+  if (typeof value!=="string" || value==="," ||
+      !/^[0-6]{0,7},(am|pm|afternoon|evening|([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)?$/.test(value)) return null;
+  const [days,time]=value.split(",");
+  const [from,until]=time.includes("-") ? time.split("-") : publicTimeBounds(time);
+  return from<until ? {days,time,from,until} : null;
+}
+function publicWeeklyFilter(params) {
+  const windows=params.getAll("window").map(parseFinderWindow);
+  if (!windows.length) return null;
+  if (windows.includes(null)) return ()=>false;
+  return item=>{
+    const day=String(new Date(item.date+"T00:00:00Z").getUTCDay());
+    return windows.some(({days,from,until})=>(!days || days.includes(day)) && item.hour>=from && item.hour<until);
+  };
+}
+function publicGameFilter(params) {
+  const place=publicLocationsFilter(params), weekly=publicWeeklyFilter(params);
+  return place && weekly ? item=>place(item) && weekly(item) : place || weekly;
+}
+function publicSessionMatches(item, params, matches=publicGameFilter(params)) {
   const dates = params.getAll("date").filter(Boolean);
   const format = params.get("format");
   const [start,end] = publicTimeBounds(params.get("when"));

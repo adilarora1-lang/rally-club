@@ -1196,7 +1196,25 @@ button svg {
 #finder-home-count:empty { display:none }
 #home-filter-summary { display:flex; gap:14px; align-items:center; flex-wrap:wrap; overflow-wrap:anywhere }
 #home-filter-summary:empty { display:none }
-#filters .filterGrid { grid-template-columns:repeat(5,minmax(0,1fr)) }
+#filters .filterGrid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.weeklyFilter,#finder-saved {min-width:0;border-top:1px solid var(--line);padding-top:6px}
+.weeklyFilter small,#finder-saved small {color:var(--muted);font-size:.86rem}
+.weeklyRow {display:grid;grid-template-columns:minmax(0,1fr) minmax(10rem, .55fr) auto;align-items:end;gap:10px;margin-top:8px}
+.weeklyRow+.weeklyRow {border-top:1px dashed var(--line);padding-top:10px}
+.weekdays {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.weekdays button {min-height:44px;padding:0;border:1px solid var(--line);border-radius:8px;background:white;color:var(--green);font-size:.88rem;font-weight:650}
+.weekdays button[aria-pressed=true] {background:var(--green);color:white}
+.weeklyRow .field {min-width:0}
+.weeklyRow .link,.weeklyRow input,.weeklyRow select {min-height:44px}
+.weeklyRow .link {font-size:.84rem;padding:0 3px;grid-area:1/3}
+.customHours:not([hidden]) {grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:780px) {
+  .weeklyRow {grid-template-columns:minmax(0,1fr) auto}
+  .weekdays {grid-column:1/-1}
+  .weeklyRow .link {grid-area:2/2}
+  .weekdays button {font-size:.78rem}
+}
+@media(max-width:380px) {.weekdays {gap:2px}.weekdays button {font-size:.72rem}}
 #finder-location { min-height:44px; font-size:1rem }
 .finderPlaces {min-width:0}
 .finderPlaces small {color:var(--muted);font-size:.86rem}
@@ -1210,7 +1228,7 @@ button svg {
 .placeChip {display:inline-flex;align-items:center;gap:9px;min-height:44px;max-width:100%;padding:6px 12px;
   color:var(--green);background:#edf7b4;border:1px solid #c0ce73;border-radius:18px;text-align:left;font-weight:650;font-size:.88rem;overflow-wrap:anywhere}
 .placeChip span:last-child {font-size:1.2rem}
-#finder-saved:not(:empty) {margin-top:5px}
+#finder-saved:first-child {border-top:none;padding-top:0}
 #finder-saved .btn {min-height:44px}
 #place-options {overflow-wrap:anywhere;background:#f5f7f5;border-radius:8px;padding:10px 12px 0;margin-top:6px;font-size:.92rem}
 #filters .placeHeading .link {font-size:.82rem}
@@ -1245,7 +1263,6 @@ button svg {
 #public-games .gameEmpty .link,.finder-directory .link { padding-block:10px }
 @media (max-width:720px) {
   #filters .filterGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  #filters .filterGrid .field:nth-child(3) { grid-column:1/-1 }
   #filters .finder-tools>.primary { min-width:0 }
   #filters .finder-tools .finder-levels[open] { flex-basis:100% }
   .finder-row { display:block }

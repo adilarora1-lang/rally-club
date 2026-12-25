@@ -932,18 +932,98 @@ function weekendDates(today) {
   const day = new Date(today + "T12:00:00Z").getUTCDay() || 7;
   return [localDate(today, 6-day), localDate(today, 7-day)];
 }
+function finderDayLabels() {
+  return txt(["日","月","火","水","木","金","土"],["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]);
+}
+function finderWindowLabels(windows) {
+  const labels=finderDayLabels();
+  return windows.map(parseFinderWindow).filter(Boolean).map(({days,time,from,until})=>{
+    const week=days.split("").map(day=>labels[day]).join(txt("・",", "));
+    return [week,time && from+"–"+until].filter(Boolean).join(" ");
+  }).join(txt(" または "," or "));
+}
 function filterDescription() {
-  const {level, format, date, when, weekend,flex} = gameFilters;
+  const {level, format, date, weekend,flex} = gameFilters;
   const area = finderPlaceLabels(finderAreas(gameFilters)).join(txt(" または "," or "));
   return [area,level && lvl(level)+(Number(flex)?" ±"+flex:""),format && sessionFormat(format),
     weekend ? txt("今週末","This weekend") : date && dayLabel(date),
-    when==="pm" ? txt("午後全体","All PM") : when==="evening" ? txt("夜 18時〜","Evening from 18:00") :
-      when==="afternoon" ? txt("午後 12〜18時","Afternoon 12:00–18:00") : when==="am" && txt("午前","Morning")].filter(Boolean).join(" · ");
+    finderWindowLabels(finderWindows(gameFilters))].filter(Boolean).join(" · ");
+}
+function finderWindows(filters) {
+  return filters.when ? [","+filters.when] : filters.windows || [];
+}
+function scheduleFilters(windows) {
+  // Keep simple time searches compatible with the existing quick filters.
+  if (windows.length===1 && /^,[a-z]+$/.test(windows[0])) return {when:windows[0].slice(1),windows:[]};
+  return {when:"",windows};
 }
 function finderValues(fd) {
   const {area,...rest}=Object.fromEntries(fd);
   delete rest.place;
-  return {...rest,areas:finderPlaceLabels([...fd.getAll("place"),area])};
+  const windows=$("#filters").readSchedule().map(({days,time,from,until})=>
+    days+","+(time==="custom" ? from+"-"+until : time)).filter(value=>value!==",");
+  return {...rest,areas:finderPlaceLabels([...fd.getAll("place"),area]),...scheduleFilters([...new Set(windows)])};
+}
+function bindFinderSchedule(form) {
+  const list=form.querySelector("#finder-weekly");
+  const labels=finderDayLabels();
+  const rows=()=>Array.from(list.children);
+  form.readSchedule=()=>rows().map(row=>({
+    days:Array.from(row.querySelectorAll('[data-weekday][aria-pressed="true"]'),button=>button.dataset.weekday).join(""),
+    time:row.querySelector("select").value,
+    from:row.querySelector("[data-from]").value, until:row.querySelector("[data-until]").value
+  }));
+  function add({days="",time="",from="09:00",until="12:00"}={}) {
+    const row=document.createElement("div");
+    row.className="weeklyRow";
+    const choices=[...finderTimeOptions(),["custom",txt("時間を指定","Custom hours")]];
+    if (time==="pm") choices.push(["pm",txt("午後全体","All PM")]);
+    row.innerHTML=`<div class="weekdays" role="group" aria-label="${txt("曜日","Days")}">
+      ${[1,2,3,4,5,6,0].map(d=>`<button type="button" data-weekday="${d}" aria-pressed="${days.includes(d)}">${labels[d]}</button>`).join("")}
+      </div>
+      <label class="field"><span>${txt("開始時間","Start time")}</span>
+        <select>${options(choices,time.includes("-")?"custom":time)}</select></label>
+      <div class="customHours">
+        <label class="field">${txt("開始","From")}<input type="time" data-from value="${esc(from)}"></label>
+        <label class="field">${txt("この時刻より前","Before")}<input type="time" data-until value="${esc(until)}"></label>
+      </div>
+      <button type="button" class="link" data-remove-window>${txt("削除","Remove")}</button>`;
+    const period=row.querySelector("select"), start=row.querySelector("[data-from]"), end=row.querySelector("[data-until]");
+    function validate() {
+      const custom=period.value==="custom";
+      row.querySelector(".customHours").hidden=!custom;
+      start.disabled=end.disabled=!custom;
+      start.required=end.required=custom;
+      end.setCustomValidity(custom && start.value && end.value && start.value>=end.value ?
+        txt("同じ日の開始時刻より後の時刻を指定してください。","Choose a later end time on the same day.") : "");
+    }
+    row.oninput=row.onchange=validate;
+    validate();
+    for (const button of row.querySelectorAll("[data-weekday]")) button.onclick=()=>{
+      button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed")!=="true"));
+    };
+    row.querySelector("[data-remove-window]").onclick=()=>{
+      row.remove();
+      if (!list.children.length) add();
+      updateRows();
+      list.querySelector("button").focus();
+    };
+    list.append(row);
+    updateRows();
+    return row;
+  }
+  function updateRows() {
+    list.querySelector("select").name="when";
+    list.querySelector("[data-remove-window]").textContent=list.children.length===1 ? txt("クリア","Clear") : txt("削除","Remove");
+  }
+  form.restoreSchedule=entries=>{
+    list.replaceChildren();
+    if (!entries.length) add();
+    else entries.forEach(add);
+  };
+  form.restoreSchedule(finderWindows(gameFilters).map(parseFinderWindow).filter(Boolean).map(w=>
+    w.time.includes("-") ? w : {days:w.days,time:w.time}));
+  form.querySelector("[data-add-window]").onclick=()=>add().querySelector("button").focus();
 }
 function applyFilters(values, quick = "") {
   const today = tokyoToday();
@@ -956,7 +1036,7 @@ function applyFilters(values, quick = "") {
     if (toggleOff) date = "";
     weekend = quick === "weekend" && !toggleOff;
   }
-  gameFilters = {areas,level,format,when,flex,date,weekend:!!weekend};
+  gameFilters = {areas,level,format,when,windows:values.windows,flex,date,weekend:!!weekend};
   saveFinderFilters();
   updateFinder();
   if (quick) $('#filters [data-v="'+quick+'"]').focus({preventScroll:true});
@@ -1084,6 +1164,7 @@ function bindFinderLocation() {
   input.addEventListener("input",suggest);
   input.form.restorePlaces=display;
   display(finderAreas(gameFilters));
+  bindFinderSchedule(input.form);
   bindSavedPlaces(input.form,display);
 }
 function mountFinderExtras() {
@@ -1117,7 +1198,7 @@ function updateFinder() {
 }
 function finderContent() {
   const today = tokyoToday();
-  const {level,format,date,when,flex} = currentFinderFilters();
+  const {level,format,date,flex} = currentFinderFilters();
   const applied = filterDescription(), params = finderParams(gameFilters);
   const games = allGames().filter(g =>
     g.date >= today && (g.scope !== "club" || g.club === clubKey()) && publicSessionMatches(g,params));
@@ -1144,15 +1225,21 @@ function finderContent() {
           </div>
           <div id="finder-areas" role="listbox" aria-label="${txt("場所の候補","Location suggestions")}" hidden></div>
         </div>
-        <div id="finder-saved"></div>
       </div>
       <div class="filterGrid">
         <label class="field">${txt("レベル","Level")}<select name="level">${options([all,...levelOptions().map(([n,label])=>[n,txt(label,"Level "+n)])],level)}</select></label>
         <label class="field">${txt("レベルの幅","Level range")}<select name="flex">${options([["0",txt("同じレベル","Exact")],["1","±1"],["2","±2"]],flex||"0")}</select></label>
         <label class="field">${txt("種目","Format")}<select name="format">${options([all,["practice",sessionFormat("practice")],["singles",fmt("singles")],["doubles",fmt("doubles")]],format)}</select></label>
         <label class="field">${txt("日付","Date")}<input type="date" name="date" min="${today}" value="${esc(date)}"></label>
-        <label class="field">${txt("時間帯","Time")}<select name="when">${options(when==="pm"?[...finderTimeOptions(),["pm",txt("午後全体","All PM")]]:finderTimeOptions(),when)}</select></label>
       </div>
+      <div class="weeklyFilter">
+        <div class="placeHeading">${txt("曜日・時間帯","Days & times")}
+          <button class="link" data-add-window type="button">${txt("＋ 時間帯を追加","+ Add another time")}</button>
+        </div>
+        <small>${txt("東京での開始時刻。曜日未選択なら毎日が対象です。","Tokyo start times. Leave days blank for any day.")}</small>
+        <div id="finder-weekly"></div>
+      </div>
+      <div id="finder-saved"></div>
       <div class="finder-tools">${levelGuide()}<button class="btn primary">${txt("検索","Search")}</button></div>
     </form>
     <section class="section results">
@@ -2103,6 +2190,7 @@ function getActions() {
       else if (["area","date","format","when","level"].includes(key)) {
         gameFilters[key]="";
         if (key==="area") delete gameFilters.areas;
+        if (key==="when") delete gameFilters.windows;
         if (key==="date") gameFilters.weekend=false;
       }
       saveFinderFilters();
@@ -2113,6 +2201,7 @@ function getActions() {
     close: closeModal,
     lang: (v) => {
       const draft=route()==="play" && $("#filters") && new FormData($("#filters"));
+      const schedule=draft && $("#filters").readSchedule();
       lang = v;
       const url = new URL(location.href);
       if (url.searchParams.has("lang")) {
@@ -2125,6 +2214,7 @@ function getActions() {
         const form=$("#filters");
         for (const [name,value] of draft) if (name!=="place") form.elements[name].value=value;
         form.restorePlaces(draft.getAll("place"));
+        form.restoreSchedule(schedule);
       }
       $('.langs [aria-pressed="true"]').focus({preventScroll:true});
     },
@@ -2248,7 +2338,7 @@ function getActions() {
         refreshDemoGames();
       }
     },
-    quickdate: key => applyFilters(finderValues(new FormData($("#filters"))),key),
+    quickdate: key => $("#filters").reportValidity() && applyFilters(finderValues(new FormData($("#filters"))),key),
     resetfilters: () => {
       gameFilters = { area: "", when: "", level: "" };
       saveFinderFilters();
