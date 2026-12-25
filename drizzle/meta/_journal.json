@@ -120,6 +120,13 @@
       "when": 1797854465517,
       "tag": "0016_finder_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798194544305,
+      "tag": "0017_finder_alerts",
+      "breakpoints": true
     }
   ]
 }
