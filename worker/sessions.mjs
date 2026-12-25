@@ -256,7 +256,7 @@ async function listSpares(db,params) {
     AND json_extract(s.details,'$.slots['||p.slot||'].start')>?
     AND (SELECT count(*) FROM court_entries WHERE session=p.session AND slot=p.slot)
       <json_extract(s.details,'$.slots['||p.slot||'].capacity')-coalesce(json_extract(s.details,'$.slots['||p.slot||'].reserved'),0)`).bind(Date.now()).all();
-  const matches=publicLocationsFilter(params);
+  const matches=publicGameFilter(params);
   return rows.results.map(spareView).filter(p=>publicSessionMatches(p,params,matches)).sort((a,b)=>a.start-b.start);
 }
 

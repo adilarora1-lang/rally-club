@@ -192,7 +192,7 @@ async function discover(db, params) {
   const limit = params.get("preview") === "1" ? 3 : 30;
   const results = await gameRows(db, `SELECT id,event,starts,
       capacity-(SELECT COUNT(*) FROM bookings WHERE game=g.id) AS remaining
-      FROM games g WHERE ${conditions.join(" AND ")}`, values, publicLocationsFilter(params), limit + 1);
+      FROM games g WHERE ${conditions.join(" AND ")}`, values, publicGameFilter(params), limit + 1);
   const items = results.slice(0, limit).map(({ id, event, remaining }) => {
     const { station, venue, court, date, hour, duration, format, level, booked, fee } = JSON.parse(event);
     return { id, station, venue, court, date, hour, duration, format, level, booked, fee, remaining };

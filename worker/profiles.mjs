@@ -90,8 +90,9 @@ async function savedPlacesAPI(request, db, owner) {
   if (!owner) fail("sign_in",401);
   const scope = await videoLibraryScope(owner);
   if (request.method === "GET") {
-    const row = await db.prepare("SELECT places FROM finder_places WHERE owner=?").bind(owner).first();
-    return reply({scope,places:row ? JSON.parse(row.places) : []});
+    const row = await db.prepare("SELECT places,preferences FROM finder_places WHERE owner=?").bind(owner).first();
+    return reply({scope,places:row ? JSON.parse(row.places) : [],
+      ...(row?.preferences ? {preferences:JSON.parse(row.preferences)} : {})});
   }
   if (request.method !== "POST") fail("method",405);
   if (request.headers.get("origin") !== new URL(request.url).origin) fail("origin",403);
@@ -100,7 +101,18 @@ async function savedPlacesAPI(request, db, owner) {
   if (body.scope !== scope) fail("account_changed",409);
   if (!Array.isArray(body.places)) fail("invalid_places");
   const places = [...new Set(body.places.map(name=>string(name,80,true)))];
-  if (places.length) {
+  if (body.preferences!==undefined) {
+    const {level,flex,windows}=body.preferences || {};
+    if (typeof level!=="string" || !/^[1-9]?$/.test(level) || !["0","1","2"].includes(flex) ||
+        !Array.isArray(windows) || windows.some(w=>!parseFinderWindow(w)) ||
+        !(places.length || level || windows.length)) fail("invalid_preferences");
+    const preferences={level,flex:level?flex:"0",windows:[...new Set(windows)]};
+    await db.prepare(`INSERT INTO finder_places(owner,places,preferences) VALUES(?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET places=excluded.places,preferences=excluded.preferences`)
+      .bind(owner,JSON.stringify(places),JSON.stringify(preferences)).run();
+    return reply({scope,places,preferences});
+  } else if (places.length) {
+    // Older clients can still update just their places.
     await db.prepare("INSERT INTO finder_places(owner,places) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET places=excluded.places")
       .bind(owner,JSON.stringify(places)).run();
   } else {
