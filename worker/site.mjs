@@ -26,6 +26,7 @@ export default {
     if (!Array.isArray(asset))
       return new Response("Not found", { status: 404 });
     const [type, encoded] = asset;
+    if (type === 'video/mp4') return demoVideo(request, encoded);
     const compressed = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
     const bytes = new Uint8Array(
       await new Response(
@@ -68,3 +69,35 @@ export default {
     });
   },
 };
+
+// Only decode the requested MP4 range. Safari probes the first bytes before playing.
+function demoVideo(request, encoded) {
+  const size = encoded.length / 4 * 3 - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
+  const headers = new Headers({
+    "content-type": "video/mp4",
+    "cache-control": "public,max-age=86400",
+    "accept-ranges": "bytes",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer"
+  });
+  let first = 0, last = size - 1, status = 200;
+  const range = request.headers.get("range")?.match(/^bytes=([0-9]*)-([0-9]*)$/);
+  if (range && (range[1] || range[2])) {
+    first = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    if (range[1] && range[2]) last = Math.min(last, Number(range[2]));
+    if (first > last) return new Response(null, {
+      status: 416, headers: { "content-range": "bytes */" + size }
+    });
+    status = 206;
+    headers.set("content-range", "bytes " + first + "-" + last + "/" + size);
+  }
+  const length = last - first + 1;
+  headers.set("content-length", length);
+  if (request.method === "HEAD") return new Response(null, {status, headers});
+  const block = encoded.slice(4 * Math.floor(first / 3), 4 * Math.ceil((last + 1) / 3));
+  const bytes = new Uint8Array(length);
+  const binary = atob(block);
+  const offset = first % 3;
+  for (let i = 0; i < length; i++) bytes[i] = binary.charCodeAt(offset + i);
+  return new Response(bytes, {status, headers});
+}
