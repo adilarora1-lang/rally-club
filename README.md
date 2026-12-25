@@ -10,9 +10,11 @@ You can also dig into your own match data, track winners, unforced errors and do
 
 Available in Japanese and English.
 
-[**Find a game**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#play) · [**Try the waitlist**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo) · [**Explore a sample match**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#match/r1p1?season=demo)
+[**Try the backhand practice demo**](https://rally-club-tokyo.adil-arora1.chatgpt.site/review.html?lang=en#practice) · [**Watch three singles rallies**](https://rally-club-tokyo.adil-arora1.chatgpt.site/review.html?lang=en#singles) · [**Find a game**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#play) · [**Try the waitlist**](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo)
 
-The waitlist takes about 30 seconds. Join the queue for a full court, simulate Miki cancelling, then accept her place. It runs in your tab without an account or a real reservation. The sample match has eight animated points you can replay without uploading footage.
+Start with the practice recording. Pick any of 30 reviewed backhands, slow it down and compare the contact height with another swing. In the singles demo, zoom in on the far player. The **+** markers show three swings missed by the scanner and added on review. Both demos use silent, blurred excerpts and work without signing in.
+
+The waitlist takes about 30 seconds. Join the queue for a full court, simulate Miki cancelling, then accept her place. It runs in your tab without an account or a real reservation.
 
 [![Four stages of the practice court, from joining a full court’s waitlist to accepting a released place](docs/waitlist.gif)](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en#session/demo)
 
@@ -35,7 +37,7 @@ In the [video studio](https://rally-club-tokyo.adil-arora1.chatgpt.site/?lang=en
 | Question | Evidence |
 | --- | --- |
 | Can the real invitation handle more players than places? | In a live test, 25 simulated guests opened the invitation in separate mobile-sized browser sessions. One two-place slot reached 22 waitlisted players. After a cancellation, the first person in line received and accepted the offer. |
-| Did the scanner recover late shots? | On one 3:17 practice recording, it suggested 31 backhands. Each of nine manually marked contacts had a suggestion within 0.3 seconds. That checks timing on those nine contacts. Accuracy across players, winners and double faults remains open. |
+| Did the scanner recover late shots? | On one 3:17 practice recording, the scanner tagged all 30 manually reviewed backhands after the opening feed within half a second. This footage informed development. The result does not establish accuracy on new footage, forehands or point outcomes. |
 | Can a friend actually use a shared clip? | In a two-browser test, a player exported a four-second highlight and shared it with the session. A second player watched it and posted a timestamped comment. Revoking sharing removed access. |
 | Does the schedule follow a player between devices? | In a private test with one account, a Mac reservation appeared on iPhone Safari. Cancelling one court on the phone freed that place on the Mac. The repeated session kept its own availability. |
 
