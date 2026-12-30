@@ -16,6 +16,26 @@ for (const path of [
     ctx,
   );
 const people = Array.from("ABCDEFGH");
+test("league refresh waits for the last deferred script before handling focus or polling", async () => {
+  const listeners = new Map(), timers = [];
+  const page = {
+    addEventListener: (event, callback) => listeners.set(event, callback),
+  };
+  const scope = vm.createContext({
+    window: page, document: page,
+    setInterval: (fn, delay) => timers.push({fn, delay}),
+  });
+  vm.runInContext(await readFile(new URL("../dist/league.js", import.meta.url), "utf8"), scope);
+  assert.equal(listeners.has("focus"), false);
+  assert.equal(timers.length, 0);
+  let checks = 0;
+  scope.route = () => { checks++; return "welcome"; };
+  listeners.get("DOMContentLoaded")();
+  await listeners.get("focus")();
+  assert.equal(timers[0].delay, 5000);
+  await timers[0].fn();
+  assert.equal(checks, 4);
+});
 test("pending results preserve standings and finals require twenty confirmed matches", () => {
   const matches = ctx.leaguePairs(people);
   assert.equal(matches.length, 20);
@@ -98,4 +118,14 @@ test("clip-only sharing rejects the full recording and invalid or excessive rang
     assert.equal(ctx.pointRange(a,b,60),null);
   assert.equal(ctx.pointRange(3,94,120),null);
   assert.deepEqual({...ctx.pointRange(1.25,3.75,60)},{start:1.25,end:3.75});
+});
+
+test("Clip export limits every frame to the selected rectangle and rejects invalid boundaries",()=>{
+  const calls=[];
+  const video={videoWidth:1280,videoHeight:720};
+  const canvas={canvas:{width:640,height:180},drawImage:(...args)=>calls.push(args.slice(1))};
+  for(const edge of ["bottom","right","top","left"])
+    ctx.paintClip(canvas,video,{edge,keep:50});
+  assert.deepEqual(calls.map(c=>c.slice(0,4)),[[0,360,1280,360],[640,0,640,720],[0,0,1280,360],[0,0,640,720]]);
+  for(const keep of [NaN,0,14,90,101])assert.throws(()=>ctx.paintClip(canvas,video,{edge:"top",keep}));
 });

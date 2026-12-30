@@ -88,7 +88,8 @@ test("RC-01 guest can recover original shares from the browser and revoke by pri
   assert.ok(recovery);
   const path = "videos/" + id;
   await guest(path + "/media", bytes);
-  await guest(path + "/publish", { ...publish, audience: "public" });
+  await guest(path + "/publish", { ...publish, audience: "public" },403);
+  await guest(path + "/publish", { ...publish, audience: "public", solo:true });
   assert.deepEqual((await reopened("videos/mine")).items.map(v => v.id), [id]);
   assert.deepEqual((await client("B", cookie)("videos/mine")).items, []);
   await client("B", cookie)(path + "/publish", publish, 403);

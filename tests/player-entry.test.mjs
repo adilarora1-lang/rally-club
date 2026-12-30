@@ -17,7 +17,7 @@ function browser(search = "") {
   });
   const run = source => vm.runInContext(source, context);
   const read = name => readFileSync(new URL("../dist/" + name + ".js", import.meta.url), "utf8");
-  for (const name of ["sessions", "live", "recordings", "studio", "levels", "courts", "areas"]) run(read(name));
+  for (const name of ["sessions", "live", "recordings", "video-coach", "studio", "levels", "courts", "areas"]) run(read(name));
   // Stop before initial navigation and the account request.
   run(read("app").split("const sharedOuting =")[0]);
   return {run, roots, context};
@@ -197,9 +197,11 @@ test("Host drafts clear across guest and account changes and stay out of local s
   context.sessionStorage={getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)};
   for (const [owner,next] of [["guest","A"],["A","B"],["B","guest"]]) {
     context.writeHostDraft({owner,key:"invite",values:{title:"test draft"}});
-    assert.equal(stored.size,1);
+    context.writeHostDraft({owner,key:"team-invite",values:{title:"team"}},"example-team");
+    assert.equal(stored.size,2);
     context.checkHostIdentity({signedIn:owner!=="guest",library:owner});
     assert.equal(context.readHostDraft().key,"invite");
+    assert.equal(context.readHostDraft("example-team").key,"team-invite");
     context.checkHostIdentity({signedIn:next!=="guest",library:next});
     assert.equal(stored.size,0);
     assert.equal(context.readHostDraft(),null);
@@ -290,4 +292,16 @@ test("saved places collapse bilingual duplicates without merging a ward and a st
   run('gameFilters={area:"用賀駅"}');
   assert.deepEqual([...run('finderParams(gameFilters).getAll("area")')],["用賀駅"]);
   assert.match(run("filterDescription()"),/Yoga Station/);
+});
+
+test("Court drafts use Tokyo dates and advance late starts to a valid morning", () => {
+  const {run,context} = browser();
+  run(readFileSync(new URL("../dist/play-courts.js",import.meta.url),"utf8"));
+  const plan=(preferred,time)=>context.courtDraftTime(preferred,Date.parse("2030-05-01T"+time+":00+09:00"));
+  assert.equal(plan("2030-05-01","08:45").hour,"09:00");
+  assert.equal(plan("2030-05-01","15:20").hour,"16:00");
+  assert.equal(plan("2030-05-01","22:01").date,"2030-05-02");
+  assert.equal(plan("2030-05-03","22:01").date,"2030-05-03");
+  assert.equal(plan("","23:59").hour,"09:00");
+  assert.equal(plan("2030-04-30","05:10").date,"2030-05-01");
 });
