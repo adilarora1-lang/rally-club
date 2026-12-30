@@ -71,6 +71,7 @@ async function courtSessionsAPI(r,db,who,guest,signedIn,env,onPost) {
     const v=await readBody(r, 24576), details=sessionDetails(v);
     await checkRepeat(db,who,v,true);
     details.booked = v.booked ?? false;
+    const plan=v.teamInvite===undefined ? null : await teamGamePlan(db,r,v.teamInvite,details);
     const newId=crypto.randomUUID();
     const owned=details.slots.filter((_,i)=>v.slots[i].reserveSelf);
     const keys=bookingKeys(owned,who,guest);
@@ -78,16 +79,25 @@ async function courtSessionsAPI(r,db,who,guest,signedIn,env,onPost) {
     // so it cannot resurrect a host booking the organiser already cancelled.
     await db.batch([
       db.prepare(`INSERT INTO court_sessions(id,host,request_key,details)
-        SELECT ?,?,?,? WHERE NOT ${clashesWithBooking} ON CONFLICT(host,request_key) DO NOTHING`)
-        .bind(newId,who,v.requestKey,JSON.stringify(details),...keys),
+        SELECT ?,?,?,? WHERE NOT ${clashesWithBooking}
+        ${plan ? `AND (${teamRosterSql})=?` : ""} ON CONFLICT(host,request_key) DO NOTHING`)
+        .bind(newId,who,v.requestKey,JSON.stringify(details),...keys,...(plan ? [plan.id,plan.roster] : [])),
       db.prepare(`INSERT INTO court_entries(session,slot,player,name,confirmed)
         SELECT court_sessions.id,j.key,host,?,1 FROM court_sessions,json_each(?) j
         WHERE court_sessions.id=? AND json_extract(j.value,'$.reserveSelf')=1`)
         .bind(details.hostName,JSON.stringify(v.slots),newId),
+      ...(plan ? [teamGameInvites(db,plan,newId,details)] : []),
       ...(details.visibility==="public" ? [recordFinderPost(db,newId,"court_sessions")] : []),
     ]);
     const saved=await db.prepare("SELECT id FROM court_sessions WHERE host=? AND request_key=?").bind(who,v.requestKey).first();
+    if (!saved && plan) await teamGamePlan(db,r,v.teamInvite,details);
     if(!saved) fail("schedule_conflict",409);
+    if (plan) {
+      const result=await db.prepare(`SELECT count(*) AS invited FROM social_game_invites
+        WHERE session=? AND team=? AND sender=? AND player!=sender`).bind(saved.id,plan.id,plan.actor).first();
+      if(!result.invited) fail("team_changed",409);
+      saved.invited=result.invited;
+    }
     if (newId===saved.id && details.visibility==="public") onPost(newId);
     return reply(saved,201);
   }

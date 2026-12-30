@@ -8,6 +8,7 @@ async function profilesAPI(request, env) {
     if (route === "/game-alerts") return await finderAlertsAPI(request,db,owner);
     if (route === "/places") return await savedPlacesAPI(request, db, owner);
     if (route === "/discovery") return await playerDiscoveryAPI(request, db, owner);
+    if (route === "/social") return await socialAPI(request, db, owner);
     if (route === "/friends") return await profileFriends(request, db, owner);
     if (route === "/me") {
       if (!owner)
@@ -39,6 +40,8 @@ async function profilesAPI(request, env) {
         if (v.listed) await save.run();
         else await db.batch([
           save,
+          db.prepare("UPDATE videos SET shared_by=NULL,featured_at=NULL WHERE shared_by=(SELECT id FROM player_profiles WHERE owner=?) AND audience='public'").bind(owner),
+          db.prepare("DELETE FROM social_posts WHERE audience='public' AND author=(SELECT id FROM player_profiles WHERE owner=?)").bind(owner),
           db.prepare("DELETE FROM player_discovery WHERE player=(SELECT id FROM player_profiles WHERE owner=?)").bind(owner),
         ]);
       } else if (request.method !== "GET") fail("method", 405);
@@ -52,15 +55,16 @@ async function profilesAPI(request, env) {
     }
     if (request.method !== "GET") fail("method", 405);
     if (!route) {
+      const level = tennisLevel(url.searchParams.get("level"));
       const after = url.searchParams.get("after") || "";
       if (after && !uuid.test(after)) fail("invalid_cursor");
       const { results } = await db
         .prepare(
           "SELECT " +
             columns +
-            " FROM player_profiles WHERE listed=1 AND id>? AND instr(lower(name),lower(?))>0 ORDER BY id LIMIT 31",
+            " FROM player_profiles WHERE listed=1 AND id>? AND instr(lower(name),lower(?))>0 AND (?='' OR level=?) ORDER BY id LIMIT 31",
         )
-        .bind(after, (url.searchParams.get("q") || "").trim().slice(0, 40))
+        .bind(after, (url.searchParams.get("q") || "").trim().slice(0, 40), level, level)
         .all();
       return reply({
         items: results.slice(0, 30),
@@ -148,7 +152,8 @@ async function profileFriends(request, db, owner) {
     return reply({ signedIn: true, me: me?.id || null, items });
   }
   if (!me) fail("create_profile", 409);
-  const { id, action } = await readBody(request);
+  const { id, action, actor } = await readBody(request);
+  if (actor!==undefined && actor!==me.id) fail("account_changed",409);
   if (!uuid.test(id) || id === me.id) fail("invalid_player");
   const [low, high] = [me.id, id].sort();
   if (action === "request") {
@@ -165,6 +170,9 @@ async function profileFriends(request, db, owner) {
       .bind(low, high, action === "cancel" ? me.id : id).run();
   } else if (action === "remove") {
     await db.batch([
+      db.prepare(`DELETE FROM social_members WHERE accepted=0 AND
+        ((player=? AND team IN (SELECT id FROM social_teams WHERE captain=?))
+        OR (player=? AND team IN (SELECT id FROM social_teams WHERE captain=?)))`).bind(low,high,high,low),
       db.prepare("DELETE FROM friendships WHERE low=? AND high=? AND accepted=1").bind(low, high),
       db.prepare(`UPDATE hit_invites SET status='cancelled' WHERE status IN ('pending','accepted')
         AND ((sender=? AND recipient=?) OR (sender=? AND recipient=?))

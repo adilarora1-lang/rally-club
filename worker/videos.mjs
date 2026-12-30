@@ -29,11 +29,29 @@ async function videosAPI(r, env) {
       (!owner || r.headers.get("origin") !== url.origin)
     )
       fail("forbidden", 403);
+    // Check the friendship at read time for listings, comments and every media range.
+    const connected = `EXISTS(SELECT 1 FROM player_profiles me JOIN friendships f
+      ON f.low=min(me.id,videos.shared_by) AND f.high=max(me.id,videos.shared_by)
+      WHERE me.owner=? AND f.accepted=1)`;
+    if (id==="featured" && uuid.test(action || "") && r.method==="GET") {
+      const items = await db.prepare(`SELECT id,title,duration FROM videos
+        WHERE audience='public' AND shared_by=? AND featured_at IS NOT NULL
+        AND EXISTS(SELECT 1 FROM player_profiles WHERE id=videos.shared_by AND listed=1)
+        ORDER BY featured_at DESC LIMIT 6`).bind(action).all();
+      return reply({items:items.results});
+    }
+    if (id==="friends" && !action && r.method==="GET") {
+      if (!account) return reply({items:[]});
+      const items = await db.prepare(`SELECT id,title,duration,
+        (SELECT name FROM player_profiles WHERE id=videos.shared_by) AS name FROM videos
+        WHERE audience='friends' AND ${connected} ORDER BY created DESC LIMIT 40`).bind(account).all();
+      return reply({items:items.results});
+    }
     // The original share remains manageable even if local storage is lost.
     if (id === "mine" && !action && r.method === "GET") {
       if (!owner) return reply({ items: [] });
       const rows = await db.prepare(
-        "SELECT id,title,audience FROM videos WHERE owner=? AND audience IN ('public','unlisted') ORDER BY created DESC",
+        "SELECT id,title,audience,featured_at IS NOT NULL AS featured FROM videos WHERE owner=? AND audience IN ('public','unlisted','friends') ORDER BY created DESC",
       ).bind(owner).all();
       return reply({ items: rows.results });
     }
@@ -82,6 +100,9 @@ async function videosAPI(r, env) {
     if (!v || (v.audience === "pending" && v.owner !== owner && action!=="remove"))
       fail("not_found", 404);
     const isOwner = v.owner === owner;
+    if (v.audience==="friends" && !isOwner && (!account || !await db.prepare(
+        `SELECT 1 FROM videos WHERE id=? AND audience='friends' AND ${connected}`
+      ).bind(id,account).first())) fail("not_found",404);
     const objectKey = "clips/" + id;
     let canRemove = isOwner;
     if (action==="remove" && r.method==="POST" && !isOwner && v.recovery) {
@@ -122,15 +143,31 @@ async function videosAPI(r, env) {
       await bucket.put(objectKey, bytes);
       return reply({ ready: true });
     }
+    if (action==="feature" && r.method==="POST") {
+      const choice=await readBody(r);
+      if (!account || typeof choice.featured!=="boolean" || (choice.featured && (choice.solo!==true || choice.consent!==true)))
+        fail("confirm_feature",403);
+      if (v.audience!=="public") fail("public_only",409);
+      const timestamp=choice.featured?Date.now():null;
+      const result=await db.prepare(`UPDATE videos SET featured_at=?,
+        shared_by=CASE WHEN ? IS NULL THEN NULL ELSE (SELECT id FROM player_profiles WHERE owner=? AND listed=1) END
+        WHERE id=? AND owner=? AND audience='public' AND (? IS NULL OR EXISTS(
+          SELECT 1 FROM player_profiles p WHERE p.owner=? AND p.listed=1 AND
+          (SELECT count(*) FROM videos WHERE shared_by=p.id AND featured_at IS NOT NULL AND id<>?)<6))`)
+        .bind(timestamp,timestamp,account,id,owner,timestamp,account,id).run();
+      if (!result.meta.changes) fail("profile_or_limit",409);
+      return reply({featured:choice.featured});
+    }
     if (action === "publish" && r.method === "POST") {
       const body = await readBody(r, 192 * 1024);
       if (
-        !["unlisted", "public"].includes(body.audience) ||
+        !["unlisted", "public","friends"].includes(body.audience) ||
         body.consent !== true ||
         !Array.isArray(body.tags) ||
         body.tags.length > 2000
       )
         fail("invalid_video");
+      if(body.audience==="public" && body.solo!==true)fail("solo_required",403);
       const tags = body.tags.map((t) => {
         if (
           !t ||
@@ -158,10 +195,18 @@ async function videosAPI(r, env) {
         fail("missing_video", 409);
       const sessionId = body.sessionId === undefined ? v.session_id : body.sessionId;
       if (sessionId !== null && !uuid.test(sessionId)) fail("invalid_session");
-      const result = await db.prepare(`UPDATE videos SET audience=?,tags=?,session_id=? WHERE id=? AND owner=?
+      // Never widen the audience of a friends conversation on the same URL.
+      if (v.audience==="friends" && body.audience!=="friends") fail("new_copy_required",409);
+      let sharedBy=null;
+      if (body.audience==="friends") {
+        if (!account || sessionId!==null || body.solo!==true) fail("friends_only",403);
+        sharedBy=(await db.prepare("SELECT id FROM player_profiles WHERE owner=?").bind(account).first())?.id;
+        if (!sharedBy) fail("create_profile",409);
+      }
+      const result = await db.prepare(`UPDATE videos SET audience=?,tags=?,session_id=?,shared_by=?,featured_at=NULL WHERE id=? AND owner=? AND audience=?
         AND (? IS NULL OR EXISTS (SELECT 1 FROM court_sessions cs WHERE cs.id=? AND cs.cancelled=0
           AND (cs.host=? OR EXISTS (SELECT 1 FROM court_entries ce WHERE ce.session=cs.id AND ce.player=? AND ce.confirmed=1))))`)
-        .bind(body.audience, JSON.stringify(tags), sessionId, id, owner, sessionId, sessionId, owner, owner).run();
+        .bind(body.audience, JSON.stringify(tags), sessionId, sharedBy, id, owner, v.audience, sessionId, sessionId, owner, owner).run();
       if (!result.meta.changes) fail("session_video_forbidden", 403);
       return reply({ id });
     }
