@@ -105,7 +105,7 @@ function videoHub() {
     </div>
     ${recordingGuide()}
     <section class="practiceEntry"><div><h2>${txt("フォームを確認","Check your technique")}</h2>
-      ${meta(txt("横から1人の全身とラケットを撮影した短い動画でサーブやフットワークを確認できます。","Film one player from the side with their full body and racket in view to check a serve or footwork."))}</div>
+      ${meta(txt("フォアの成功とミスを比較。サーブや足運びも確認できます。全身とラケットを同じ角度から撮影してください。","Compare two forehands or check a serve and footwork. Keep one player’s full body and racket in view from a fixed angle."))}</div>
       ${btn(txt("練習動画を選ぶ","Choose a practice video"),"practice")}</section>
     <section class="section"><h2>${txt("自分のライブラリ","My recordings")}</h2>${uploadList() || meta(txt("このブラウザに保存した動画がここに表示されます。","Recordings saved in this browser will appear here."))}</section>
     <section id="managed-videos" aria-live="polite"></section>
@@ -133,6 +133,7 @@ function studioUpload(practice, sessionId = "") {
       ${camera}
       ${practice ? "" : '<label class="field">' + txt("利き手（両選手共通）", "Racket hand (both players)") + '<select name="racketHand">' + options(handChoices(), "unknown") + "</select></label>"}
       ${practice ? "" : meta(txt("この端末で分析します。選手と結果は確認後に記録します。","Scan on this device. You decide which shots count."))}
+      <details class="coach-form"><summary>${txt("コーチに相談する（任意）","Ask the coach · optional")}</summary>${coachFields()}</details>
       <p class="upload-status" role="status" aria-live="polite"></p><button class="btn primary">${practice ? txt("レビューを開始","Start review") : txt("見どころを探す","Find highlights")}</button></form>`);
 }
 document.addEventListener("change", event=>{
@@ -223,6 +224,7 @@ async function importRecording(form, fd) {
       fingerprint,
       courtView: ["left","right"].includes(fd.get("courtView")) ? fd.get("courtView") : "",
       startEnd: fd.get("courtView") ? fd.get("startEnd") || "" : "",
+      coach: coachPreferences(fd),
       racketHand: fd.get("racketHand") || "unknown",
       rallyFormat: fd.get("matchFormat") === "doubles" ? "doubles" : "singles",
       tags: [],
@@ -260,15 +262,16 @@ function mountStudio() {
   reviewSession = s;
   startReview(s);
 }
-async function loadManagedVideos() {
-  const box = $("#managed-videos");
+async function loadManagedVideos(box = $("#managed-videos")) {
   try {
     const { items } = await liveFetch("videos/mine");
-    if (!box.isConnected || !items.length) return;
+    if (!box.isConnected) return;
+    if (!items.length){box.replaceChildren();return}
     box.innerHTML = "<h2>" + txt("共有中の動画", "Recordings you shared") + "</h2>" +
+      meta(txt("管理リストは自分だけに表示されます。共有を停止すると、共有した動画とコメントが削除されます。","Only you see this management list. Stopping sharing removes the shared copy and its comments.")) +
       items.map(v => '<div class="listrow">' +
-        link(esc(v.title) + " · " + (v.audience === "public" ? txt("公開", "Public") : txt("リンク限定", "Link only")), "watch/" + v.id, "link") +
-        studioButton(txt("共有を停止", "Stop sharing"), "remove-copy", v.id) + "</div>").join("");
+        link(esc(v.title) + " · " + clipAudience(v.audience), "watch/" + v.id, "link") +
+        featureControl(v) + studioButton(txt("共有を停止", "Stop sharing"), "remove-copy", v.id) + "</div>").join("");
   } catch {
     if (box.isConnected) box.innerHTML = meta(txt("共有中の動画を読み込めませんでした。", "Couldn’t load your shared recordings."));
   }
@@ -353,9 +356,7 @@ async function startReview(s) {
             ? (s.record.linked
                 ? txt("記録のみ保存 · 元の動画は保管してください", "Review saved here · Keep the original video")
                 : txt("このブラウザの動画", "My recordings · This browser"))
-            : s.shared.audience === "public"
-              ? txt("公開動画", "Public recording")
-              : txt("リンク限定の動画", "Link-only recording"),
+            : clipAudience(s.shared.audience),
         ),
       ) +
       `<div class="studioGrid"><div class="stack"><div class="studioScreen"><video id="own-player" class="player" controls playsinline preload="metadata"></video><canvas id="pose-trace" aria-hidden="true"></canvas></div>${s.match && !s.record.courtView ? '<section id="my-rallies" class="card pad stack"></section>' : ""}${local && (s.record.kind === "match" || !s.record.kind) ? '<section id="match-queue" class="card pad stack"></section>' : ""}${local && s.record.kind!=="reel" ? '<section id="reel-editor" class="card pad stack"></section>' : ""}<div id="stats-box" class="card pad"></div>${local ? '<div id="scan-box" class="card pad stack"></div>' : '<div id="comments-box" class="card pad"></div>'}</div><aside class="stack">${local ? '<div id="pose-box" class="card pad stack"></div><div id="share-box" class="card pad stack"></div>' : '<div id="reply-box" class="card pad stack"></div>'}</aside></div>`;
@@ -442,7 +443,12 @@ async function startReview(s) {
       else $("#scan-box")?.remove();
       drawPose(s);
       drawShare(s);
+      if (s.record.kind !== "reel") {
+        s.room.querySelector("#pose-box").insertAdjacentHTML("beforebegin",'<section id="forehand-box" class="card pad stack"></section>');
+        mountForehands(s);
+      }
       organizeReview(s);
+      if (s.record.coach && !qs().get("panel")) s.chooseMode("forehand");
       if (s.match) s.room.querySelector(".studioGrid").classList.add("point-review");
     } else {
       drawDiscussion(s);
@@ -466,6 +472,7 @@ function reviewedStat(count, key, label) {
     '<div><strong>—</strong><span>'+label+'</span></div>' : '—';
 }
 function drawStats(s) {
+  s.refreshCoach?.();
   const local = !!s.record,
     tags = (s.record || s.shared).tags,
     names = tagNames();
@@ -876,31 +883,35 @@ function drawShare(s) {
     ["video/webm", "video/mp4", "video/quicktime"].includes(mediaType(s.file));
   $("#share-box").innerHTML =
     `<h2>${clip ? txt("クリップのプレビュー","Clip preview") : txt("共有する範囲","Choose what to share")}</h2>
+    ${!sh && !s.record.transfer ? '<div class="clip-private stack">'+txt("自分だけ · 共有するまで動画はこの端末に残ります。","Private · This stays on your device until you share.")+
+      link(txt("非公開のまま動画一覧に戻る","Keep private and return to my library"),"video","link")+'</div>':""}
     ${!clip && duration ? `<details class="share-trim stack"><summary>${txt("この場面を共有","Share this clip")}</summary>
       ${meta(txt("先に端末に短い動画を作成します。元の動画や記録は共有しません。","Make a separate clip on this device. The original and its tags stay private."))}
       <div class="point-fields">
       <label>${txt("開始（秒）","Start (s)")}<input type="number" name="from" step="0.01" min="0" value="0"></label>
       <label>${txt("終了（秒）","End (s)")}<input type="number" name="to" step="0.01" min="0" value="${reelNumber(Math.min(15,duration/2))}"></label></div>
+      <label class="field">${txt("残す範囲","Keep in frame")}
+        <select name="crop">${options([["full",txt("画面全体","Full frame")],["bottom",txt("下側・音声なし","Bottom · muted")],["top",txt("上側・音声なし","Top · muted")],["left",txt("左側・音声なし","Left · muted")],["right",txt("右側・音声なし","Right · muted")]],"full")}</select></label>
+      <div class="crop-preview" hidden>
+        <label>${txt("残す割合","Keep")} <output>50%</output><input aria-label="${txt("残す割合","Percentage to keep")}" type="range" name="keep" min="15" max="85" value="50"></label>
+        <canvas width="480" height="270"></canvas>
+        ${meta(txt("現在のコマです。範囲は固定で、人物を追跡しません。書き出した動画を最後まで確認してください。","Current frame. The crop stays fixed and audio is removed. Check the full exported clip for other people before sharing."))}
+      </div>
       <div class="actions"><button type="button" class="btn small clip-preview">${txt("区間を再生","Preview range")}</button>
       <button type="button" class="btn primary clip-create">${txt("書き出して確認","Export & review")}</button></div>
       <p role="status"></p></details>` : ""}
     ${clip && duration ? `<div class="actions"><a href="${esc(s.url)}" download="${esc(s.record.name)}" class="btn small">${txt("保存","Download clip")}</a></div>` : ""}
     ${!clip ? `<details class="share-full stack" ${sh || s.record.transfer ? "open" : ""}><summary>${scope} · ${length}</summary>` : ""}
-    <div class="actions">${studioButton(txt("プレビュー","Preview")+" · "+length,"scopepreview")}</div>${sh ? `<p>${sh.audience === "public" ? txt("公開中", "Public in Community videos") : txt("リンク限定", "Anyone with the link")}</p><div class="actions">${link(txt("コメントを見る", "Open discussion"), "watch/" + sh.id, "btn primary")}${studioButton(txt("共有を停止", "Stop sharing"), "revoke")}</div><label class="field">${txt("共有リンク", "Share link")}<input readonly value="${esc(sharedURL(sh.id))}" onclick="this.select()"></label>` : ""}
+    <div class="actions">${studioButton(txt("プレビュー","Preview")+" · "+length,"scopepreview")}</div>${sh ? `<p>${clipAudience(sh.audience)}</p><div class="actions">${link(txt("コメントを見る", "Open discussion"), "watch/" + sh.id, "btn primary")}${sh.audience==="public"?link(txt("プロフィール掲載を管理","Manage profile clips"),"share?view=videos","link"):""}${studioButton(txt("共有を停止", "Stop sharing"), "revoke")}</div><label class="field">${txt("共有リンク", "Share link")}<input readonly value="${esc(sharedURL(sh.id))}" onclick="this.select()"></label>` : ""}
     ${sh?.recovery ? '<details><summary>'+txt("非公開の管理リンク","Private removal link")+'</summary>'+meta(txt("このリンクを保存すると別の端末からも共有を停止できます。","Keep this link for yourself to stop sharing from another browser."))+'<input readonly aria-label="Private removal link" onclick="this.select()" value="'+esc(location.origin+location.pathname+"#manage-video/"+sh.id+"?key="+sh.recovery)+'"></details>' : ""}
     ${s.record.transfer ? meta(txt("未完了のアップロードがあります。共有ボタンで再開できます。","An upload is unfinished. Share again to resume."))+studioButton(txt("未完了のアップロードを破棄","Discard unfinished upload"),"discardupload") : ""}
     ${
       shareable
-        ? `<form id="publish-recording" class="stack"><label class="field">${txt("表示タイトル", "Display title")}<input name="title" maxlength="120" required value="${esc(sh?.title || s.record.transfer?.title || s.record.name.slice(0, 120))}" ${sh || s.record.transfer ? "readonly" : ""}></label><label class="field">${txt("公開範囲", "Audience")}<select name="audience">${options(
-            [
-              ["unlisted", txt("リンク限定", "Anyone with the link")],
-              [
-                "public",
-                txt("みんなの動画で公開", "Public in Community videos"),
-              ],
-            ],
-            sh?.audience || "unlisted",
-          )}</select></label>${s.record.sessionId ? '<label><input type="checkbox" name="includeSession" '+(sh?.sessionId ? 'checked' : '')+'> '+txt("練習会にも掲載する。リンク限定の動画は公開募集ページには表示されません。","Attach to the session. Link-only videos won’t appear on public game pages.")+'</label>' : ''}${meta(clip ? txt("このクリップとクリップ内の記録だけを共有します。","Only the exported clip and its own tags will be shared.") : txt("録画全体と現在のポイントタグを共有します。視聴者はタイムスタンプにコメントできます。", "Shares the entire recording and current point tags. Viewers can comment at a timestamp."))}<label><input required type="checkbox" name="consent"> ${txt("映っている方から、この範囲での共有に同意を得ました。", "Everyone identifiable in this recording agreed to this audience.")}</label><button class="btn" ${!s.duration ? "disabled" : ""}>${sh ? txt("共有内容を更新", "Update shared review") : scope}</button><p class="meta" role="status"></p></form>`
+        ? `<form id="publish-recording" class="stack"><label class="field">${txt("表示タイトル", "Display title")}<input name="title" maxlength="120" required value="${esc(sh?.title || s.record.transfer?.title || s.record.name.slice(0, 120))}" ${sh || s.record.transfer ? "readonly" : ""}></label><label class="field">${txt("公開範囲", "Audience")}<select name="audience">${videoAudienceOptions(sh)}</select></label>${s.record.sessionId ? '<label><input type="checkbox" name="includeSession" '+(sh?.sessionId ? 'checked' : '')+'> '+txt("練習会にも掲載する。リンク限定の動画は公開募集ページには表示されません。","Attach to the session. Link-only videos won’t appear on public game pages.")+'</label>' : ''}<p class="meta audience-help"></p>
+            <label><input type="checkbox" name="includeTags"> ${txt("記録したポイントも共有する","Include any point tags with this video")}</label>
+            ${meta(txt("コーチング内容は非公開です。視聴者は動画にコメントできます。","Coaching stays private. Viewers can comment at a timestamp."))}
+            <label hidden><input type="checkbox" name="solo"> ${txt("動画を確認し、自分以外の人が映っていないことを確認しました。","I reviewed the video. Only I appear in it.")}</label>
+            <label><input required type="checkbox" name="consent"> ${txt("映っている方から、この範囲での共有に同意を得ました。", "Everyone identifiable in this recording agreed to this audience.")}</label><button class="btn" ${!s.duration ? "disabled" : ""}>${sh ? txt("共有内容を更新", "Update shared review") : scope}</button><p class="meta" role="status"></p></form>`
         : meta(
             txt(
               "4 GBまでのMP4、MOV、WebMに対応しています。大きな動画はハイライトを作成して共有できます。",
@@ -910,9 +921,7 @@ function drawShare(s) {
     }${clip ? "" : "</details>"}`;
   mountClipShare(s);
   const form = s.room.querySelector("#publish-recording");
-  if (form) form.onchange = e => {
-    if (["audience","includeSession"].includes(e.target.name)) form.elements.consent.checked=false;
-  };
+  if (form) setupVideoAudience(form);
 }
 async function publishRecording(s, form, fd) {
   if (!s?.record || s.busy || s.reelBusy || !fd.has("consent") ||
@@ -974,7 +983,8 @@ async function submitRecording(s, form, fd) {
       audience,
       consent,
       sessionId: fd.has("includeSession") ? s.record.sessionId : null,
-      tags: s.record.tags.map(({ kind, at, side, stroke }) => ({
+      solo: fd.has("solo"),
+      tags: !fd.has("includeTags") ? [] : s.record.tags.map(({ kind, at, side, stroke }) => ({
         ...(strokeEligible(kind) && stroke ? { stroke } : {}),
         kind,
         at: Math.floor(at), // Shared metadata uses whole seconds. Local tags retain media time.
@@ -998,6 +1008,7 @@ async function submitRecording(s, form, fd) {
       drawShare(s);
       const retry = s.room.querySelector("#publish-recording");
       retry.elements.audience.value = audience;
+      setupVideoAudience(retry);
       if (retry.elements.includeSession) retry.elements.includeSession.checked = fd.has("includeSession");
       retry.querySelector("[role=status]").textContent = txt("アップロードが中断されました。共有範囲を確認し、もう一度共有してください。", "Upload interrupted. Check the audience and share again to resume.");
       return;
@@ -1129,12 +1140,10 @@ document.addEventListener("click", async (e) => {
   }
   if (!s.record) return;
   if (cmd === "tag" && s.duration && Object.hasOwn(tagNames(), val)) {
-    const at = Math.floor(s.player.currentTime),
+    const at = s.player.currentTime,
       side = s.side || "player";
     if (
-      !s.record.tags.some(
-        (t) => t.at === at && t.kind === val && (t.side || "player") === side,
-      ) &&
+      !duplicateContact(s.record.tags,at,val,side) &&
       s.record.tags.length < 2000
     )
       s.record.tags.push({

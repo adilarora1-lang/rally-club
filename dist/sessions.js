@@ -13,22 +13,32 @@ function offerDeadline(ms) {
 }
 // One invitation can cover one court or several. Keep new drafts in this tab only.
 const hostDraftKey = "rally-host-draft-v1";
-let memoryDraft = null;
-function readHostDraft() {
-  try { return JSON.parse(sessionStorage.getItem(hostDraftKey)) || memoryDraft; }
-  catch { return memoryDraft; }
+const memoryDrafts = new Map();
+function readHostDraft(team="") {
+  const key=team ? hostDraftKey+"-"+team : hostDraftKey;
+  try { return JSON.parse(sessionStorage.getItem(key)) || memoryDrafts.get(key) || null; }
+  catch { return memoryDrafts.get(key) || null; }
 }
-function writeHostDraft(draft) {
-  memoryDraft = draft;
+function writeHostDraft(draft,team="") {
+  const key=team ? hostDraftKey+"-"+team : hostDraftKey;
+  if (draft) memoryDrafts.set(key,draft);
+  else memoryDrafts.delete(key);
   try {
-    if (draft) sessionStorage.setItem(hostDraftKey, JSON.stringify(draft));
-    else sessionStorage.removeItem(hostDraftKey);
+    if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
+    else sessionStorage.removeItem(key);
   } catch { /* In restricted browsers retain the draft only until reload. */ }
 }
 function checkHostIdentity(data) {
   const owner = data.signedIn ? data.library : "guest";
-  const draft = readHostDraft();
-  if (draft && (!owner || draft.owner !== owner)) writeHostDraft(null);
+  const keys=new Set(memoryDrafts.keys());
+  try {
+    for (let i=0;i<sessionStorage.length;i++) keys.add(sessionStorage.key(i));
+  } catch { /* Storage may be unavailable. */ }
+  for (const key of keys) {
+    if (key!==hostDraftKey && !key?.startsWith(hostDraftKey+"-")) continue;
+    const team=key.slice(hostDraftKey.length+1), draft=readHostDraft(team);
+    if (draft && (!owner || draft.owner!==owner)) writeHostDraft(null,team);
+  }
   return owner;
 }
 function hostDefaults(now = Date.now()) {
@@ -49,15 +59,17 @@ function rematchSettings(entry) {
     slots:[{hour,duration,format,capacity:format==="singles"?2:4,reserved:0,reserveSelf:false}]};
 }
 async function startRematchDraft(entry={}) {
+  return startHostDraft(rematchSettings(entry),txt("このタブの募集の下書きを破棄して、もう一度募集しますか？",
+    "Replace the draft in this tab with a new rematch?"));
+}
+async function startHostDraft(settings,replacePrompt) {
   const from=location.hash;
-  const settings=rematchSettings(entry);
   try {
     const data=await liveFetch("profiles/me");
     if (location.hash!==from) return;
     const owner=checkHostIdentity(data);
     if (!owner || (recordings && recordings.scope!==owner)) {location.reload();return;}
-    if (readHostDraft() && !confirm(txt("このタブの募集の下書きを破棄して、もう一度募集しますか？",
-      "Replace the draft in this tab with a new rematch?"))) return;
+    if (readHostDraft() && !confirm(replacePrompt)) return;
     writeHostDraft({...settings,owner,key:crypto.randomUUID(),expanded:false});
     closeAndGo("session/new");
   } catch {toast(txt("下書きを開けませんでした。再度お試しください。","Couldn’t open a draft. Please try again."));}
@@ -89,7 +101,7 @@ function sessionSlotForm(hour="09:00") {
 function sessionCreatePage() {
   return `<section class="hostPage">
     <div class="pageTop"><div class="spread wrap"><h1>${txt("参加者を募集する","Organise a game")}</h1>
-      ${link(txt("閉じる","Close"),"play","btn small")}</div>
+      ${link(txt("閉じる","Close"),qs().has("team")?"share?view=teams":"play","btn small")}</div>
       ${meta(txt("1面から始めて、コートや時間帯を追加できます。施設は別途ご予約ください。","Start with one court. Add courts or times as needed. Book the facility separately."))}
     </div>
     <div id="host-editor">${meta(txt("入力内容を確認中…","Checking for a draft…"))}</div>
@@ -110,6 +122,7 @@ function hostVenueFields(id,required=false) {
       <div><strong data-venue-name></strong><div data-venue-area></div></div>
       <a target="_blank" rel="noopener" data-venue-map>${txt("経路を見る","Directions")}</a>
     </div>
+    <div data-venue-operator></div>
     <details class="venueTravel">
       <summary>${txt("会場が未定の場合は駅名・エリアを入力","Venue undecided? Use a station or area")}</summary>
       <label class="field"><span></span><input name="station" maxlength="80" ${id==="game"?"required":""}></label>
@@ -185,6 +198,7 @@ function bindHostVenue(form) {
       if (!initial || !station.value || sameStation(row,station.value)) station.value=stationLabel(row);
       current=row;
       access.hidden=!row;
+      if (typeof courtOperatorLink==="function") block.querySelector("[data-venue-operator]").innerHTML=courtOperatorLink(row);
       if (row) {
         access.querySelector("[data-venue-area]").textContent=txt("エリア","Area")+" · "+courtWard(row);
         access.querySelector("a").href="https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(row[0]+" "+row[2]);
@@ -291,7 +305,11 @@ async function openHostEditor(editor) {
     if (!editor.isConnected) return;
     const owner=checkHostIdentity(data);
     if (!owner) throw Error("forbidden");
-    const draft=readHostDraft();
+    const team=qs().has("team") ? await liveFetch("profiles/social?view=organise&team="+encodeURIComponent(qs().get("team"))) : null;
+    if (!editor.isConnected) return;
+    if (team && (team.actor!==data.profile?.id || !team.recipients.length)) throw Error("team_unavailable");
+    let draft=readHostDraft(team?.id);
+    if(draft && owner!==draft.owner) {writeHostDraft(null,team?.id);draft=null;}
     editor.innerHTML=hostForm();
     const form=editor.querySelector("form");
     form.dataset.key=draft?.key || crypto.randomUUID();
@@ -302,9 +320,14 @@ async function openHostEditor(editor) {
       restoreHostSlots(form,draft.slots);
       form.querySelector(".hostExtras").open=draft.expanded;
     }
+    if (team) setTeamAudience(form,team);
     bindHostVenue(form);
     refreshHostPreview(form,false);
-  } catch {
+  } catch (error) {
+    if (editor.isConnected && error.message==="team_unavailable") {
+      editor.innerHTML=meta(sessionMessage(error))+link(txt("チームへ戻る","Back to teams"),"share?view=teams");
+      return;
+    }
     if (editor.isConnected) editor.innerHTML=meta(txt("入力画面を開けませんでした。","Unable to open the form."))+sessionAction("retry-form",txt("再試行","Retry"));
   }
 }
@@ -349,9 +372,11 @@ function hostCount(slot) {
 function refreshHostPreview(form, save=true) {
   const values=hostValues(form), fields=slotInputs(form), slots=fields.map(hostValues);
   if (save && !form.dataset.repeat)
-    writeHostDraft({owner:form._owner,key:form.dataset.key,values,slots,expanded:form.querySelector(".hostExtras").open});
+    writeHostDraft({owner:form._owner,key:form.dataset.key,values,slots,expanded:form.querySelector(".hostExtras").open},form._team?.id);
   const p=hostPayload(values,slots), isPublic=p.visibility==="public";
-  form.querySelector("button[type=submit]").textContent=isPublic ?
+  const team=form._team;
+  form.querySelector("button[type=submit]").textContent=team ?
+    txt("募集を作成して"+team.recipients.length+"人を招待","Create game & invite "+team.recipients.length+(team.recipients.length===1?" teammate":" teammates")) : isPublic ?
     txt("一般公開して募集する","Publish game publicly") : txt("招待リンクを作成","Create invitation link");
   const privacy=form.querySelector(".hostPrivacy");
   privacy.classList.toggle("public",isPublic);
@@ -458,8 +483,12 @@ document.addEventListener("submit",async e=>{
       if (owner!==f._owner) {location.reload();return;}
     }
     if (!f.isConnected || (f.dataset.repeat && !$("#dialog").open)) return;
-    const result=await liveFetch("sessions",{...p,requestKey:f.dataset.key,repeatOf:f.dataset.repeat});
-    if (!f.dataset.repeat && readHostDraft()?.key===f.dataset.key) writeHostDraft(null);
+    const team=f._team;
+    const result=await liveFetch("sessions",{...p,requestKey:f.dataset.key,repeatOf:f.dataset.repeat,
+      teamInvite:team ? {id:team.id,revision:team.revision} : undefined});
+    if (result.invited && f.isConnected)
+      toast(txt(result.invited+"人に招待を送りました。","Team invitations sent · "+result.invited));
+    if (!f.dataset.repeat && readHostDraft(team?.id)?.key===f.dataset.key) writeHostDraft(null,team?.id);
     if (f.isConnected && (!f.dataset.repeat || $("#dialog").open)) closeAndGo("session/"+result.id);
   } catch(err) {
     const status=f.querySelector(".hostError");
@@ -643,7 +672,10 @@ function changeDemoBooking(action) {
   document.querySelector("#demo-status").focus({preventScroll:true});
 }
 function sessionMessage(e) {
-  const messages={line_unavailable:["LINE通知は現在利用できません。","LINE alerts are unavailable right now."],court_conflict:["同じコートの時間が重なっています。","Two slots overlap on the same court."],
+  const messages={
+    team_unavailable:["招待にはチームのメンバーが自分のほかに1人以上必要です。","Join a team with at least one other member to invite teammates."],
+    team_changed:["メンバーが変わりました。再読み込みして招待先を確認してください。","Team membership changed. Reload to review the recipients."],
+    line_unavailable:["LINE通知は現在利用できません。","LINE alerts are unavailable right now."],court_conflict:["同じコートの時間が重なっています。","Two slots overlap on the same court."],
     overlap_or_closed:["選択した時間が重なっているか、受付が終了しました。","You already picked an overlapping slot, or booking has closed."],
     claim_conflict:["同じ時間帯のアカウント予約を確認してください。","Check your account for an overlapping booking before linking."],
     no_offer:["期限切れ、または現在返答できない枠です。","This offer has expired or is no longer available."],
@@ -773,7 +805,7 @@ document.addEventListener("click",async e=>{
   if (action==="retry-form") return openHostEditor(b.closest("#host-editor"));
   if (action==="discard") {
     if (confirm(txt("下書きを破棄しますか？","Discard this draft?"))) {
-      writeHostDraft(null);
+      writeHostDraft(null,b.form?._team?.id);
       const editor=b.closest("#host-editor");
       editor.replaceChildren();
       await openHostEditor(editor);

@@ -185,6 +185,18 @@ function releaseReel(s) {
   if (s.reelOutput) URL.revokeObjectURL(s.reelOutput.url);
   s.reelOutput = null;
 }
+// A fixed crop is applied to every encoded frame, including the first.
+function clipRegion(w,h,crop) {
+  if(!crop)return [0,0,w,h];
+  const {edge,keep}=crop;
+  if(!["top","bottom","left","right"].includes(edge)||!Number.isFinite(keep)||keep<15||keep>85)throw Error("invalid crop");
+  const vertical=edge==="bottom"||edge==="top";
+  const width=vertical?w:Math.floor(w*keep/100),height=vertical?Math.floor(h*keep/100):h;
+  return [edge==="right"?w-width:0,edge==="bottom"?h-height:0,width,height];
+}
+function paintClip(ctx,video,crop) {
+  ctx.drawImage(video,...clipRegion(video.videoWidth,video.videoHeight,crop),0,0,ctx.canvas.width,ctx.canvas.height);
+}
 function recordRange(video, recorder, ctx, range, signal) {
   return new Promise((resolve, reject) => {
     const started = performance.now();
@@ -205,7 +217,7 @@ function recordRange(video, recorder, ctx, range, signal) {
       )
         return bad();
       if (video.currentTime >= range.end || video.ended) return done();
-      ctx.drawImage(video, 0, 0, ctx.canvas.width, ctx.canvas.height);
+      paintClip(ctx,video,range.crop);
     }, 20);
     signal.addEventListener("abort", bad, { once: true });
     video.addEventListener("error", bad, { once: true });
@@ -237,19 +249,23 @@ async function encodeReel(s, ranges, status) {
       video.src = s.url;
       video.load();
     });
-    const scale = Math.min(
-      1,
-      1280 / Math.max(video.videoWidth, video.videoHeight),
-    );
-    canvas.width = Math.max(2, 2 * Math.round((video.videoWidth * scale) / 2));
-    canvas.height = Math.max(
-      2,
-      2 * Math.round((video.videoHeight * scale) / 2),
-    );
+    const crop=ranges[0].crop;
+    const [,,w,h]=clipRegion(video.videoWidth,video.videoHeight,crop);
+    const scale=Math.min(1,1280/Math.max(w,h));
+    canvas.width=Math.max(2,2*Math.round(w*scale/2));
+    canvas.height=Math.max(2,2*Math.round(h*scale/2));
     const ctx = canvas.getContext("2d", { alpha: false });
     stream = canvas.captureStream(30);
     const dest = audio.createMediaStreamDestination();
-    audio.createMediaElementSource(video).connect(dest);
+    const source=audio.createMediaElementSource(video);
+    if(!crop)source.connect(dest);
+    else {
+      // Keep the audio graph running while encoding offscreen on WebKit.
+      // Only silence reaches the exported file, even during seeks.
+      const silence=audio.createGain();
+      silence.gain.value=0;
+      source.connect(silence).connect(dest);
+    }
     stream.addTrack(dest.stream.getAudioTracks()[0]);
     recorder = new MediaRecorder(stream, {
       mimeType: mime,
@@ -270,7 +286,7 @@ async function encodeReel(s, ranges, status) {
         await waitForFrame(video, "seeked", signal, () => {
           video.currentTime = r.start;
         });
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      paintClip(ctx,video,r.crop);
       if (recorder.state === "inactive") recorder.start();
       else recorder.resume();
       await recordRange(video, recorder, ctx, r, signal);
@@ -484,6 +500,24 @@ function mountClipShare(s) {
   const status = box.querySelector('[role="status"]');
   const preview = box.querySelector(".clip-preview"), create = box.querySelector(".clip-create");
   const full = s.room.querySelector(".share-full");
+  const edge=box.querySelector("[name=crop]"),keep=box.querySelector("[name=keep]");
+  const panel=box.querySelector(".crop-preview"),canvas=panel.querySelector("canvas");
+  const crop=()=>edge.value==="full"?null:{edge:edge.value,keep:keep.valueAsNumber};
+  const showCrop=()=>{
+    panel.hidden=!crop();
+    if(panel.hidden || !panel.isConnected || !s.player.videoWidth || s.player.readyState<2)return;
+    panel.querySelector("output").textContent=keep.value+"%";
+    const [,,w,h]=clipRegion(s.player.videoWidth,s.player.videoHeight,crop());
+    const scale=Math.min(640/w,360/h);
+    canvas.width=Math.max(2,Math.round(w*scale));
+    canvas.height=Math.max(2,Math.round(h*scale));
+    paintClip(canvas.getContext("2d"),s.player,crop());
+  };
+  s.cropCleanup?.();
+  s.cropCleanup=()=>{for(const event of ["seeked","loadeddata","timeupdate"])s.player.removeEventListener(event,showCrop)};
+  for(const event of ["seeked","loadeddata","timeupdate"])s.player.addEventListener(event,showCrop);
+  edge.onchange=showCrop;
+  keep.oninput=showCrop;
   const range = () => pointRange(from.valueAsNumber,to.valueAsNumber,s.duration);
   const update = () => {
     const r = range();
@@ -503,10 +537,12 @@ function mountClipShare(s) {
   create.onclick = async () => {
     const r = range();
     if (!r || s.busy || s.reelBusy) return;
+    delete status.dataset.error;
     const library = recordings;
+    r.crop=crop();
     s.reelBusy = true;
     s.player.pause();
-    for (const el of [from,to,preview,create]) el.disabled=true;
+    for (const el of [from,to,edge,keep,preview,create]) el.disabled=true;
     let output;
     try {
       output = await encodeReel(s,[r],status);
@@ -529,7 +565,7 @@ function mountClipShare(s) {
     } finally {
       if (output) URL.revokeObjectURL(output.url);
       s.reelBusy=false;
-      for (const el of [from,to,preview,create]) el.disabled=false;
+      for (const el of [from,to,edge,keep,preview,create]) el.disabled=false;
     }
   };
 }

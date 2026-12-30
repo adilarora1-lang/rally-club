@@ -250,10 +250,10 @@ function nav(mobile = false) {
   const page = route().split("/")[0];
   const items = [
     ["home", "⌂", txt("ホーム", "Home"), ["welcome"]],
-    ["play", "◎", mobile ? txt("募集", "Games") : txt("参加できる募集を探す", "Find a game"), ["live", "session", "players", "player","alerts"]],
-    ["clubs", "⚑", txt("リーグ", "Leagues"), ["club", "league", "league-preview", "season", "invite"]],
-    ["video", "▷", txt("動画", "Video"), ["recording", "watch"]],
-    ["profile", "◴", txt("上達の記録", "My progress"), []],
+    ["play", "◎", txt("プレー", "Play"), ["live","session","alerts","clubs","club","league","league-preview","season","invite"]],
+    ["improve", "▷", txt("上達", "Improve"), ["recording","video","technique"]],
+    ["share", "♧", txt("仲間", "Share"), ["watch","players","player","friends","groups"]],
+    ["profile", "◴", txt("マイ記録", "My game"), ["account"]],
   ];
   return items.map(([id, icon, label, related]) => {
     const current = page === id || related.includes(page);
@@ -280,6 +280,7 @@ function chrome() {
   $("#footer").innerHTML =
     '<div class="shell footer"><a class="brand" href="#welcome"><img src="assets/mark.svg" alt="">RALLY CLUB</a><div class="actions">' +
     action(txt("Rally Clubについて", "About Rally Club"), "about") +
+    link(txt("リーグ", "Leagues"),"clubs","link") +
     link(txt("動画を分析", "Analyse a video"), "video", "link") +
     "</div></div>";
 }
@@ -403,14 +404,51 @@ function refreshShelf() {
 }
 function homeHero() {
   return `<section class="hero"><div class="heroText">
-    <h1 class="heroTitle">${txt("もっと打とう。","Play more.")} <span>${txt("もっと上手く。","Play better.")}</span></h1>
-    <p>${txt("東京で同じレベルの相手を探し、仲間とテニスを企画。AIが見つけたラリー候補を動画で振り返ろう。", "Find players at your level in Tokyo, organise games with friends and review your rallies with AI-assisted video analysis.")}</p>
+    <div class="purpose-switch" role="group" aria-label="${txt("楽しみ方","Explore Rally Club")}">
+      ${[txt("プレー","Play"),txt("上達","Improve"),txt("仲間","Share")].map((name,i)=>`<button type="button" data-purpose="${i}" aria-pressed="${!i}">${name}</button>`).join("")}
+    </div>
+    <div data-purpose-panel="0">
+    <h1 class="heroTitle">${txt("東京で、","Find your game.")} <span>${txt("テニス仲間を。","Meet your people.")}</span></h1>
+    <p>${txt("東京でレベルの合う仲間を探そう。気軽に募集に参加したり、コートを探して仲間とリーグを始めたり。","Meet players at your level in Tokyo. Join a game, find a court or start a league with friends.")}</p>
     <div class="heroActions">
       ${link(txt("参加できる募集を探す", "Find a game") + '<small id="finder-home-count" aria-live="polite"></small><span aria-hidden="true">→</span>', "play", "btn lime")}
       ${btn(txt("参加者を募集する", "Organise a game"), "postoptions", "ghost")}
       ${link(txt("動画で振り返る", "Analyse my game"), "video", "btn ghost")}
     </div>
+    </div>
+    <div data-purpose-panel="1" hidden>
+      <h1 class="heroTitle">${txt("気になる一球を、","Watch it back.")} <span>${txt("次の練習へ。","Know what to try.")}</span></h1>
+      <p>${txt("動画は自分だけ。ラリー候補から気になる打球を選び、記録したスタッツと映像を見比べて、次の練習テーマを決めましょう。","Review your footage privately. Jump from a stat to the shot, compare your swings and choose one thing to practise.")}</p>
+      <div class="heroActions">${link(txt("自分のプレーを振り返る","Review my game"),"improve","btn lime")}${videoDemoLinks("ghost")}</div>
+    </div>
+    <div data-purpose-panel="2" hidden>
+      <h1 class="heroTitle">${txt("また一緒に、","Stay in touch.")} <span>${txt("打ちませんか。","Play again.")}</span></h1>
+      <p>${txt("友だちとチームを作って、勝った日も負けた日も記録をシェア。自分だけが映った動画で、気になる一球にコメントをもらおう。","Make a team with friends. Share a win, a tough loss or a clip of yourself and get feedback on the shot that mattered.")}</p>
+      <div class="heroActions">${link(txt("仲間とシェア","Share with friends"),"share","btn lime")}${link(txt("選手を探す","Find players"),"players","btn ghost")}${link(txt("友だち","My friends"),"friends","btn ghost")}</div>
+    </div>
   </div><div class="photo" role="img" aria-label="${txt("東京スカイツリーを背景に、男子ダブルスでサーブを打つ選手とリターンを待つ相手ペア", "A player serves in a men's doubles match with Tokyo Skytree beyond the court.")}"></div></section>`;
+}
+
+function mountPurposeSwitch() {
+  const hero=$(".hero");
+  if(!hero)return;
+  let active=0,down;
+  const photo=hero.querySelector(".photo"),original=photo.getAttribute("aria-label");
+  function show(i){
+    active=i;
+    hero.dataset.purposeView=i;
+    hero.querySelectorAll("[data-purpose-panel]").forEach(el=>el.hidden=+el.dataset.purposePanel!==i);
+    hero.querySelectorAll("[data-purpose]").forEach(el=>el.setAttribute("aria-pressed",String(+el.dataset.purpose===i)));
+    photo.setAttribute("aria-label",[original,txt("練習動画のレビュー","Reviewing a practice recording"),txt("テニス仲間","Tennis friends")][i]);
+  }
+  hero.querySelectorAll("[data-purpose]").forEach(b=>b.onclick=()=>show(+b.dataset.purpose));
+  hero.ontouchstart=e=>{down=e.touches.length===1?e.touches[0]:null};
+  hero.ontouchend=e=>{
+    if(!down)return;
+    const dx=e.changedTouches[0].clientX-down.clientX,dy=e.changedTouches[0].clientY-down.clientY;
+    down=null;
+    if(Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)*2)show((active+(dx<0?1:2))%3);
+  };
 }
 
 // Use the practice invitation's tab-only state and actions. No live session ID or request.
@@ -469,7 +507,7 @@ function playExamplePoint(i) {
 }
 function welcome() {
   const joined = allGames().filter(g => g.date >= tokyoToday() && state.joined?.[g.id]);
-  return homeHero() + gameShelf() + organisePreview() + analysisPreview() + `
+  return homeHero() + gameShelf() + analysisPreview() + organisePreview() + `
     <section class="section stack moreDemos"><h2>${txt("デモで試す","More demos")}</h2>
       <div class="actions">${action(txt("メンバーのホーム", "Member home"),"member")}${action(txt("リーグ順位・日程","League standings and fixtures"),"demo")}</div>
       ${joined.length ? `<details class="sampleGames"><summary>${txt("参加予定のデモ","Your demo games")}</summary>${gameRows(joined)}</details>` : ""}
@@ -1039,7 +1077,11 @@ function applyFilters(values, quick = "") {
   saveFinderFilters();
   updateFinder();
   if (quick) $('#filters [data-v="'+quick+'"]').focus({preventScroll:true});
-  else $("#resultsTitle").focus();
+  else {
+    const heading=$("#resultsTitle");
+    heading.focus({preventScroll:true});
+    heading.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
 }
 function play() {
   const {search,demos} = finderContent();
@@ -1168,6 +1210,7 @@ function bindFinderLocation() {
 }
 function mountFinderExtras() {
   bindFinderLocation();
+  if (typeof mountPlayTools==="function") mountPlayTools();
   const root = $("#player-discovery");
   if (!root || typeof mountPlayerDiscovery!=="function") return;
   Promise.resolve().then(()=>root.isConnected && mountPlayerDiscovery(root)).then(()=>{
@@ -1960,6 +2003,12 @@ function setPage() {
   else if (p[0] === "live") out = liveShell(p[1]);
   else if (r === "welcome") out = welcome();
   else if (r === "home") out = home();
+  else if (r === "share") out = heading(txt("テニス仲間","Share"))+
+    (qs().get("view")==="videos"
+      ? link(txt("仲間に戻る","Back to Share"),"share","link")
+      : '<div class="actions">'+(typeof mountSocial==="function"?"":link(txt("友だち","My friends"),"friends")+link(txt("選手を探す","Find players"),"players"))+
+        link(txt("動画の共有・管理","Shared videos"),"share?view=videos","link")+'</div><div id="social" class="stack"></div>')+
+    '<div id="share-videos"></div>';
   else if (r === "clubs") out = clubs();
   else if (p[0] === "season" || (r === "club" && season().online)) out = sharedSeasonPage();
   else if (r === "club") out = club();
@@ -1970,12 +2019,14 @@ function setPage() {
   else if (r === "league-preview") out = previewLeague();
   else if (["account","players","friends"].includes(r) || p[0]==="player") out = '<section id="player-content" aria-live="polite"></section><div class="actions">'+link(txt("練習相手を探す","Find a hitting partner"),"players","link")+link(txt("友だち","Friends"),"friends","link")+link(txt("アカウント","My account"),"account","link")+'</div>';
   else if (r === "groups") out = heading(txt("いつものグループ","My groups"))+'<section class="stack" data-groups></section>';
+  else if (r === "improve") out = improvePage();
   else if (r === "profile") out = profile();
   else if (r === "technique") out = technique();
   else if (r === "plus" || r === "video") out = videoHub();
   else if (p[0]==="manage-video") out = liveGamePattern.test(p[1]||"") && liveGamePattern.test(qs().get("key")||"")
     ? heading(txt("動画の共有を停止","Stop sharing a recording"))+'<section class="card pad">'+meta(txt("この動画の公開とリンクからのアクセスを停止します。端末内の元動画は引き続き使用できます。","Remove the shared copy and its discussion. Your original recording stays in your library."))+btn(txt("共有を停止","Stop sharing"),"recoveryremove","primary")+'</section>' : emptyPage();
-  else if (["recording","watch"].includes(p[0])) out = studioShell();
+  else if (p[0]==="recording") out = link(txt("上達サポートを見る","View my insights"), "improve", "link im-return") + studioShell();
+  else if (p[0]==="watch") out = studioShell();
   else if (p[0] === "match") out = matchPage(p[1]);
   else if (["highlight", "coach"].includes(r)) out = sharePage(r);
   else if (p[0] === "invite") out = invitation();
@@ -1989,14 +2040,21 @@ function render() {
   if (route()==="groups") showGroups($("#main [data-groups]"));
   if (route()==="friends") $("#main").insertAdjacentHTML("beforeend",link(txt("いつものグループ","My groups"),"groups"));
   if (["home","welcome","profile"].includes(route())) {
-    $("#main").insertAdjacentHTML("afterbegin",'<div id="group-inbox"></div>');
+    $("#main").insertAdjacentHTML("afterbegin",'<div id="team-game-inbox"></div><div id="group-inbox"></div>');
     groupInbox($("#group-inbox"));
+    mountTeamInvites($("#team-game-inbox"));
+  }
+  mountPurposeSwitch();
+  if (route()==="share") {
+    mountSocial();
+    mountShareVideos();
   }
   mountAccounts();
   mountGameAlerts();
   if (route() === "play") mountFinderExtras();
   mountCourtSession();
   mountStudio();
+  mountImprove();
   if (currentSharedId()) syncSharedSeason();
   loadPublicGames();
   if (route().startsWith("live/")) loadLive(route().split("/")[1]);
@@ -2204,6 +2262,7 @@ function getActions() {
     lang: (v) => {
       const draft=route()==="play" && $("#filters") && new FormData($("#filters"));
       const schedule=draft && $("#filters").readSchedule();
+      const courts=draft && $("#court-finder:not([hidden])")?.readSearch?.();
       lang = v;
       const url = new URL(location.href);
       if (url.searchParams.has("lang")) {
@@ -2217,6 +2276,7 @@ function getActions() {
         for (const [name,value] of draft) if (name!=="place") form.elements[name].value=value;
         form.restorePlaces(draft.getAll("place"));
         form.restoreSchedule(schedule);
+        if (courts) $("#court-finder").restoreSearch(courts);
       }
       $('.langs [aria-pressed="true"]').focus({preventScroll:true});
     },
@@ -2719,7 +2779,7 @@ const libraryReady = liveFetch("profiles/me").then(data => {
   const a = document.querySelector(".accountNav");
   if (a) a.textContent = accountLabel();
 }).catch(() => { recordings = null; });
-if (/^(video|plus|profile|recording|home|play|alerts|welcome)(\/|$)/.test(route())) libraryReady.then(refresh);
+if (/^(video|plus|improve|share|profile|recording|home|play|alerts|welcome)(\/|$)/.test(route())) libraryReady.then(refresh);
 else refresh();
 
 async function checkRecordingAccount() {

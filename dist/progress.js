@@ -15,10 +15,11 @@ function readPractice() {
 function savePractice(patch) {
   try {
     if (!recordings) throw Error();
-    localStorage.setItem(
-      "rally-practice/" + recordings.scope,
-      JSON.stringify({ ...readPractice(), ...patch }),
-    );
+    const previous = readPractice();
+    const next = { ...previous, ...patch };
+    // My progress, the studio and Improve all edit the same goal.
+    if (next.cue !== previous.cue) next.goalChecks = [];
+    localStorage.setItem("rally-practice/" + recordings.scope, JSON.stringify(next));
     return true;
   } catch {
     toast(

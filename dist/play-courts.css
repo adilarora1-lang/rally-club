@@ -1,0 +1,56 @@
+.play-shortcuts {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 5px;
+}
+.play-shortcuts > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 1px;
+  font-size: clamp(.75rem,3.25vw,.96rem);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  color: var(--green);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.play-shortcuts svg {width:24px;height:24px}
+.play-shortcuts > :is(:hover,[aria-expanded=true]) {background:var(--green);color:white}
+#court-finder {margin:0 0 24px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--soft)}
+#court-finder[hidden], #court-more[hidden] {display:none}
+#court-finder :is(h2,h3,p) {margin:0}
+#court-finder h2 {font-size:clamp(1.4rem,4vw,2rem)}
+#court-heading {scroll-margin-top:126px}
+.court-choice h3, #player-discovery, #resultsTitle {scroll-margin-top:90px}
+.court-top, .court-links {display:flex;gap:4px 10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.court-top .link, .court-links a, .court-operator {display:flex;align-items:center;min-height:44px;font-weight:700;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+.court-inputs, #court-results, .court-actions {display:grid;gap:10px}
+.court-inputs {margin:14px 0 4px;grid-template-columns:minmax(0,1.27fr) minmax(0,1fr)}
+.court-inputs .field {min-width:0;margin:0}
+.court-inputs :is(input,select) {min-width:0;width:100%;font-size:1rem;background:white;padding-inline:8px}
+#court-results {grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));margin:12px 0}
+.court-choice {display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;background:white;padding:14px;border:1px solid var(--line);border-radius:14px;color:var(--ink)}
+.court-choice h3 {font-size:1.1rem;line-height:1.35}
+.court-choice span, .court-links {font-size:.88rem}
+.court-links {margin-block:auto 6px}
+.court-links .court-operator {gap:4px}
+.court-actions {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.court-actions .btn.small {min-height:44px;white-space:normal;font-size:.86rem;padding:8px 3px}
+[data-venue-operator] {font-size:.92rem}
+@media (min-width:700px) {
+  .play-shortcuts > * {flex-direction:row;gap:10px}
+  #court-finder {padding:24px}
+  .court-inputs {grid-template-columns:2fr 1fr}
+}
+@media (max-width:360px) {
+  .court-inputs, .court-actions {grid-template-columns:1fr}
+  .play-shortcuts {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

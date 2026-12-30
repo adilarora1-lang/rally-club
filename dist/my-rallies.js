@@ -222,8 +222,7 @@ function saveRallyPoint(record, clip, actor, stroke, result, paused) {
   const side = actor==="me" ? "player" : "opponent";
   const complete = actor!=="partner" && actor!=="unknown" && result!=="unknown";
   const at = rallyPointTime(clip,paused);
-  if (complete && (record.tags.length>=2000 || record.tags.some(t=>
-      t.at===at && t.kind===result && (t.side||"player")===side))) return "duplicate";
+  if (complete && (record.tags.length>=2000 || duplicateContact(record.tags,at,result,side))) return "duplicate";
   const reviews = record.rallyReviews ||= {};
   if (complete) record.tags.push({
     rallyKey:clip.key, at, side, kind:result,
@@ -256,6 +255,7 @@ function pointCard(s, clip, button) {
       tag.stroke==="backhand" ? txt("バックハンドでクロスに10球続ける","Sustain a 10-ball crosscourt backhand rally") :
       tag.stroke==="forehand" ? txt("フォアハンドでクロスに10球続ける","Sustain a 10-ball crosscourt forehand rally") : "";
     return `<div class="point-saved" role="status"><strong>${who} · ${esc(tagLabel(tag))} × ${count} · ${pointClock(tag.at)}</strong>
+      ${tag.side==="player" && ["forehand","backhand"].includes(tag.stroke) ? button("coach",tag.stroke==="forehand"?txt("フォア分析で比較","Compare forehands"):txt("バック分析で比較","Compare backhands")) : ""}
       <div class="actions">${button("replayStat",txt("記録を再生","Replay shot"))}
       ${button("undoStat",txt("取り消す","Undo"))}${next}</div>
       <div class="actions">${button("stats",txt("記録と練習案","Stats & drills"))}
@@ -316,6 +316,10 @@ function mountRallies(s) {
   const hand = box.querySelector(".rally-hand");
   const feedback = box.querySelector(".rally-feedback");
   hand.onchange = () => {
+    if(s.setCoachHand && !s.setCoachHand(hand.value)){
+      hand.value=s.room.querySelector(".fh-hand").value;
+      return;
+    }
     s.record.rallyHand = hand.value;
     persist();
     drawMatchQueue(s);
@@ -323,6 +327,7 @@ function mountRallies(s) {
   format.onchange = () => {
     if (s.matchTask) return;
     s.record.rallyFormat = format.value;
+    s.resetStrokeFormat?.();
     source = "auto";
     guide.hidden = true;
     changed();
@@ -359,15 +364,71 @@ function mountRallies(s) {
       <path d="M32 13H118L138 65H12ZM22 39H128" stroke="currentColor" fill="none"/>
       <text x="20" y="13">1</text><text x="123" y="13">2</text><text x="1" y="73">3</text><text x="140" y="73">4</text>
       </svg><p role="status"></p><div class="rally-frame"></div>
+      <details class="court-adjust" hidden><summary>${txt("拡大して四隅を微調整","Zoom and fine-tune corners")}</summary>
+        <div class="stack">
+          <select aria-label="${txt("調整する角","Corner to adjust")}"></select>
+          <img alt="${txt("選択した角の拡大図","Close-up of selected corner")}">
+          <div class="actions">${[["←","左","Left"],["↑","上","Up"],["↓","下","Down"],["→","右","Right"]].map(([arrow,ja,en],i)=>
+            `<button class="btn small" type="button" data-nudge="${i}" aria-label="${txt(ja,en)}">${arrow}</button>`).join("")}</div>
+          <small>${txt("矢印で白線の交点に合わせてください。1回で解析画像の1ピクセル移動します。","Centre the cross on the line intersection. Each tap moves one scan pixel.")}</small>
+        </div>
+      </details>
       <div class="actions">${button("apply",txt("コートを設定","Use this court"),"btn primary")}
+      ${button("align",txt("白線に合わせてみる","Preview line fit"))}
       ${button("undo",txt("1つ戻す","Undo"))}
       ${s.record.rallyCourt ? button("clear",txt("範囲を解除","Clear court")) : ""}
       ${button("close",txt("閉じる","Cancel"))}</div>`;
     guide.querySelector(".rally-frame").append(canvas);
+    const adjust=guide.querySelector(".court-adjust"),select=adjust.querySelector("select");
+    const source=document.createElement("canvas"),lens=document.createElement("canvas");
+    source.width=canvas.width;source.height=canvas.height;
+    source.getContext("2d").putImageData(frame,0,0);
+    lens.width=320;lens.height=160;
+    let manual=null;
+    const edits=[];
+    function magnify(){
+      const p=corners[+select.value];
+      if(!adjust.open || !p)return;
+      const g=lens.getContext("2d");
+      g.fillStyle="#12261f";g.fillRect(0,0,320,160);
+      g.drawImage(source,source.width*p.x-40,source.height*p.y-20,80,40,0,0,320,160);
+      g.beginPath();
+      g.moveTo(160,0);g.lineTo(160,74);g.moveTo(160,86);g.lineTo(160,160);
+      g.moveTo(0,80);g.lineTo(154,80);g.moveTo(166,80);g.lineTo(320,80);
+      g.lineWidth=4;g.strokeStyle="#14221b";g.stroke();
+      g.lineWidth=2;g.strokeStyle="#deff53";g.stroke();
+      adjust.querySelector("img").src=lens.toDataURL();
+    }
+    adjust.ontoggle=select.onchange=magnify;
+    adjust.querySelectorAll("[data-nudge]").forEach(b=>b.onclick=()=>{
+      const [dx,dy]=[[-1,0],[0,-1],[0,1],[1,0]][+b.dataset.nudge];
+      const i=+select.value,p=corners[i];
+      if(!p)return;
+      edits.push({i,p});
+      corners[i]={x:Math.min(1,Math.max(0,p.x+dx/1280)),y:Math.min(1,Math.max(0,p.y+dy/720))};
+      paint();
+    });
+    const align=guide.querySelector('[data-rally="align"]');
     function paint() {
       const count = corners.length;
+      adjust.hidden=count!==4;
+      if(count===4){
+        const selected=select.value;
+        select.replaceChildren(...corners.map((p,i)=>new Option((i+1)+" · "+(i<2?txt("奥","Far"):txt("手前","Near"))+
+          " · "+(p.x<corners[i^1].x?txt("左","Left"):txt("右","Right")),i)));
+        select.value=selected||"0";
+        magnify();
+      }else adjust.open=false;
       ctx.putImageData(frame,0,0);
       const valid = rallyCourt(corners);
+      const fit=valid && !manual && coachCourtLines(frame,valid);
+      align.hidden=!fit;
+      align.onclick=()=>{
+        if(!fit)return;
+        edits.length=0;manual=corners;
+        corners=[fit.far,fit.near].flatMap(l=>[{x:l.x,y:l.y},{x:l.x+l.w,y:l.y+l.dy}]);
+        paint();
+      };
       const line = corners.slice(0,2).sort((a,b)=>a.x-b.x)
         .concat(corners.slice(2).sort((a,b)=>b.x-a.x));
       ctx.lineWidth = 5;
@@ -383,7 +444,9 @@ function mountRallies(s) {
       }
       guide.querySelector("p").textContent = count<4 ?
         (count<2 ? far : near)+" ("+count+"/4)" : valid ?
-        txt("範囲を確認して設定してください。","Check the outline before saving.") :
+        (manual?txt("補正案です。白線と一致しない場合は戻してください。","Check the proposed lines. Undo if they miss the paint."):
+          fit?txt("範囲を確認して設定してください。","Check the outline before saving."):
+          txt("白線を確認できません。手動の範囲を確認してください。","Lines unclear. Check the manual outline.")) :
         txt("奥から順に、4つの角を選び直してください。","Check the corners. Start with the far baseline.");
       guide.querySelector('[data-rally="apply"]').disabled = !valid;
       guide.querySelector('[data-rally="undo"]').disabled = !count;
@@ -394,7 +457,7 @@ function mountRallies(s) {
       corners.push({x:(event.clientX-rect.left)/rect.width,y:(event.clientY-rect.top)/rect.height});
       paint();
     };
-    guide.querySelector('[data-rally="undo"]').onclick = () => { corners.pop();paint(); };
+    guide.querySelector('[data-rally="undo"]').onclick = () => { if(edits.length){const {i,p}=edits.pop();corners[i]=p;select.value=String(i)}else if(manual){corners=manual;manual=null}else corners.pop();paint(); };
     paint();
   }
   function stopPlayback() {
@@ -451,6 +514,13 @@ function mountRallies(s) {
         mark.style.top = 100*(p.y-p.size*0.5)+"%";
         frame.append(mark);
       });
+      const hint=coachCandidate(people,s.record.coach?.color);
+      if(s.record.coach?.color){
+        const message=document.createElement("p");
+        message.textContent=hint===null ? txt("色だけでは不明です。自分を選択してください。","No unique shirt match. Pick yourself.") :
+          txt("シャツの候補 · 選手 ","Possible shirt match · Player ")+(hint+1)+txt("。番号を確認してください。",". Check the number.");
+        frame.before(message);
+      }
       frame.querySelector("button").focus();
     } catch (e) {
       picker.textContent = e.message === "frame"
@@ -496,6 +566,7 @@ function mountRallies(s) {
         " · "+txt("結果は要確認","Check each result"));
     if (err) progress.innerHTML += meta(err);
     if (ready && !m.sound?.checked) progress.innerHTML += meta(txt("明瞭な打球音がないため動きで探しました。","No clear sound sequence. Using movement."));
+    s.coachProgress?.();
     const more = box.querySelector(".rally-more");
     more.innerHTML = !doubles && !s.matchTask ?
       `<div class="actions">${!m.finished ? button("deep",txt("詳しく映像を分析","Run visual analysis")) : ""}
@@ -517,6 +588,7 @@ function mountRallies(s) {
           txt("選手を選択済みです。次にコートを指定してください。","Player selected. Mark the court to enable player suggestions.")) : "");
     }
     const guided = !doubles && useSound && m.sound.court && picks.length && !m.sound.timingOnly;
+    s.coachClips=clips.length;s.coachProgress?.();
     const rows = clips.map(c=>reviewedRally(s.record,c,useSound));
     const shortlist = new Set(rallyShortlist(clips,s.duration).map(c=>c.start));
     const lists = {
@@ -634,6 +706,12 @@ function mountRallies(s) {
     if (action === "remove") {
       picks.splice(Number(n),1);
       changed();
+      return;
+    }
+    if (clip && action==="coach") {
+      const tag=s.record.tags.find(t=>t.rallyKey===clip.key);
+      s.chooseMode("forehand");
+      s.openForehands(tag?.at,tag?.stroke);
       return;
     }
     if (clip && action==="replayStat") {

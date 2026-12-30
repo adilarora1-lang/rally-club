@@ -222,7 +222,7 @@ function accountScreen(data) {
     (p?.listed ? "checked" : "") +
     ">" +
     txt("プロフィールを公開する", "Make my profile public") +
-    (p?.listed ? meta(txt("非公開にすると空き時間とその通知が削除され、誘いも無効になります。保存した検索条件の通知は継続します。","Making your profile private removes availability alerts and invitations. Saved search alerts stay separate.")) : "") +
+    (p?.listed ? meta(txt("非公開にすると全体公開の投稿も削除されます。友だち・チーム限定の投稿は残ります。掲載動画はプロフィールから外れますが、動画自体は公開されたままです。空き時間とその通知が削除され、誘いも無効になります。保存した検索条件の通知は継続します。","Going private deletes public posts. Friends and team posts remain. Featured videos come off your profile but stay public. It also removes availability alerts and invitations. Saved search alerts stay separate.")) : "") +
     "</label>" +
     meta(
       txt(
@@ -234,6 +234,7 @@ function accountScreen(data) {
     txt("保存", "Save profile") +
     '</button><p role="status"></p></form>' +
     profileLinks(p) +
+    (p ? link(txt("自分の投稿","My posts"),"share?view=mine") : "") +
     '<div data-discovery-root></div>' +
     link(txt("友だち・申請", "Friends & requests"), "friends") +
     '<a class="btn small" target="_top" href="/signout-with-chatgpt?return_to=%2F%23account">' +
@@ -264,10 +265,18 @@ async function mountAccounts() {
     } else {
       const [p, network] = await Promise.all([liveFetch("profiles/" + page.split("/")[1]), liveFetch("profiles/friends")]);
       html = heading(txt("選手プロフィール", "Player profile")) + profileSummary(p) +
-        '<div class="actions">' + friendControl(p, network) + '</div>';
+        '<div class="actions">' + friendControl(p, network) +
+        (network.me===p.id ? link(txt("自分の投稿","My posts"),"share?view=mine","btn small") :
+          link(txt("投稿を見る","View posts"),"share?view=author&author="+p.id,"btn small")) + '</div>';
     }
     if (box.isConnected) {
       box.innerHTML = html;
+      if(page.startsWith("player/")){
+        const featured=document.createElement("section");
+        featured.className="featured-clips stack";
+        box.append(featured);
+        loadFeaturedClips(featured,page.split("/")[1]);
+      }
       await mountPlayerDiscovery(box.querySelector("[data-discovery-root]"));
     }
   } catch (e) {
@@ -291,6 +300,10 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = new FormData(form),
     button = form.querySelector("button");
+  if (currentPlayer?.listed && !fd.has("listed") && !confirm(txt(
+    "非公開にすると全体公開の投稿と空き時間が削除されます。動画はプロフィールから外れますが公開のままです。続けますか？",
+    "Going private deletes your public posts and availability. Unpinned videos stay public. Continue?"
+  ))) return;
   button.disabled = true;
   try {
     const data = await liveFetch("profiles/me", {
@@ -385,6 +398,7 @@ document.addEventListener("submit", e => {
 document.addEventListener("click", async e => {
   const button = e.target.closest("[data-friend-action]");
   if (!button || button.disabled) return;
+  if (button.closest("#social")) return;
   const box = button.closest("#player-content");
   button.disabled = true;
   try {
@@ -584,7 +598,7 @@ async function mountPlayerDiscovery(rootElement) {
       body.innerHTML = hitPanel(data, filters);
       status.textContent = change ? txt("更新しました","Updated") : "";
       if (change && ["invite","accept","decline","save"].includes(change.action))
-        panel.scrollIntoView({block:"start"});
+        panel.scrollIntoView({block:"start",behavior:"instant"});
     } catch (e) {
       const errors = {
         invalid_window:txt("今後4週間のうち、同日内で30分以上の時間を選択してください。","Choose a future time in the next four weeks, at least 30 minutes on the same day."),

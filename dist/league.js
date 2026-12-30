@@ -308,5 +308,9 @@ async function seasonAction(action, fields = {}) {
     syncSharedSeason();
   }
 }
-window.addEventListener("focus", syncSharedSeason);
-setInterval(syncSharedSeason, 5000);
+// app.js defines route() after this deferred script. A slow load or a tab
+// gaining focus during startup must not trigger a half-initialized refresh.
+document.addEventListener("DOMContentLoaded", () => {
+  window.addEventListener("focus", syncSharedSeason);
+  setInterval(syncSharedSeason, 5000);
+}, { once: true });

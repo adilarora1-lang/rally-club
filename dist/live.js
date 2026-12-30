@@ -292,7 +292,7 @@ function renderInventory(el) {
   const open=items.filter(g=>g.remaining>0);
   const places=open.reduce((n,g)=>n+Number(g.remaining),0);
   const hero=$("#finder-home-count");
-  if (hero) hero.textContent=incomplete ? "" : filtered ?
+  if (hero) hero.textContent=incomplete || !places ? "" : filtered ?
     txt("該当 "+places+"人",places+(places===1?" matching spot":" matching spots")) :
     txt("空き "+places+"人",places+(places===1?" spot open":" spots open"));
   const count=txt(open.length+"件・空き"+places+"人",open.length+(open.length===1?" listing":" listings")+" · "+places+(places===1?" spot":" spots"));
@@ -304,7 +304,8 @@ function renderInventory(el) {
     const message=filtered ? txt("この条件に合う募集はまだありません。","No games match these filters yet.") :
       txt("現在、参加できる募集はありません。","No open games right now.");
     html+='<div class="gameEmpty">'+meta(message)+'<div class="actions">'+
-      (finder?"":link(txt("テニスできる日時を登録","I’m free to play"),"play?availability=1","btn primary small"))+
+      (finder ? `<button type="button" class="btn primary small" data-play-go="players">${txt("近いレベルの相手を探す","Find players at my level")}</button>
+        <button type="button" class="btn small" data-play-go="courts">${txt("空きコートを探す","Find a court")}</button>` : link(txt("テニスできる日時を登録","I’m free to play"),"play?availability=1","btn primary small"))+
       link(txt("招待を試す","Try a private invite"),"session/demo","link")+'</div></div>';
   }
   html+=items.slice(0,el._shown).map(publicGameRow).join("");

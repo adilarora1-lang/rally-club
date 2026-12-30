@@ -1,4 +1,12 @@
 "use strict";
+
+// One paused contact may be reviewed from Stats, Moments, Coach or My rallies.
+// Keep fractional media time and treat mutually exclusive outcomes as one event.
+function duplicateContact(tags,at,kind,side){
+  const outcome=k=>["winner","error","fault","forced"].includes(k);
+  return tags.some(t=>Math.abs(t.at-at)<.6 && (t.side||"player")===side &&
+    (kind===t.kind || (outcome(kind) && outcome(t.kind))));
+}
 // Large originals remain file-backed. Persist scan evidence independently of the video blob.
 const attachedMatchFiles = new Map();
 const matchStep = 0.5;
@@ -1575,10 +1583,7 @@ function handleMatchAction(s, cmd, val) {
         ? s.room.querySelector("#match-stroke")?.value || "unknown"
         : undefined;
       if (
-        !s.record.tags.some(
-          (t) =>
-            t.at === item.at && t.kind === kind && (t.side || "player") === val,
-        )
+        !duplicateContact(s.record.tags,item.at,kind,val)
       ) {
         if (s.record.tags.length >= 2000) {
           toast(

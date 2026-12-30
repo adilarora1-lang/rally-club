@@ -21,6 +21,9 @@ function myGameReview() {
     ) +
       '<div class="actions progressLinks">' +
       link(txt("ホームで予定を見る", "My schedule on Home"), "home", "link") +
+      link(txt("上達サポート","Improve"),"improve","link") +
+      link(txt("共有動画を管理","Manage shared clips"),"share?view=videos","link") +
+      (currentPlayer?.listed?link(txt("公開プロフィール","My public profile"),"player/"+currentPlayer.id,"link"):link(txt("プロフィール設定","Profile settings"),"account","link")) +
       "</div>",
   );
   body += '<div id="my-live-games"></div>';
@@ -183,6 +186,7 @@ function organizeReview(s) {
     screen = area.querySelector(".studioScreen");
   const sections = [
     ["rallies", "my-rallies", txt("自分のラリー", "My rallies")],
+    ["forehand", "forehand-box", txt("フォア・バック分析", "Stroke coach")],
     ["review", "match-queue", txt("場面", "Moments")],
     ["stats", "stats-box", txt("スタッツ", "Stats")],
     ["technique", "pose-box", txt("フォーム", "Technique")],
@@ -213,6 +217,8 @@ function organizeReview(s) {
       s.player.pause();
     }
     s.modeKey = key;
+    if(key==="forehand")s.openForehands?.();
+    else s.stopForehands?.();
   }
   for (const [key, id, label] of sections) {
     tools.append(area.querySelector("#" + id));
