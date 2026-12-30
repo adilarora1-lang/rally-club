@@ -35,3 +35,20 @@ Migration `0017_finder_alerts` adds the public post index, account cursors, devi
 ### Maintaining the directory
 
 When changing an entry, check the specific tennis entrance with the facility, update both station spellings and retain the original Japanese venue name for existing invitations. Run `npm run build`, `node --test tests/*.test.mjs tests/e2e/audit-worker.mjs` and the venue flow in `scripts/player-e2e.mjs`. Automated directory tests cover matching and translation consistency. They do not verify travel times or station proximity.
+
+### Check for an available court
+
+**Find a court** searches the directory in either language. Search locally by name, station or area, or narrow the list to a ward. **Official links only** includes availability portals and booking guides. The list puts portals first. Open the operator’s site, select tennis, find the Japanese facility name and check the desired date and time. Registration, eligibility rules, closures and fees depend on the operator. A venue in this directory does not imply availability or public access.
+
+**Games here** replaces the current place selections and searches public games with the other filters intact. It leaves saved preferences and alerts alone. **Organise here** starts a link-only, unbooked draft with the facility and suggested station. It carries a feasible selected date into the form. Check the start time in Tokyo, complete any booking with the operator and confirm the reservation status yourself.
+
+The exact-name list in `dist/play-courts.js` links 43 venues as of 2026-12-30. Each linked venue must resolve uniquely. Recheck the official facility lists and portals when changing the directory.
+
+- [Tokyo Parks facilities](https://www.tokyo-park.or.jp/park/sports/) and [reservation service](https://kouen.sports.metro.tokyo.lg.jp/web/)
+- [Koto sports facilities](https://www.city.koto.lg.jp/104010/bunkasports/sports/torikumi/6384.html) and [Sports Net](https://yoyaku.koto-sports.net/)
+- [Ota Uguisu Net](https://www.yoyaku.city.ota.tokyo.jp/eshisetsu/menu/Welcome.cgi)
+- [Shibuya availability search](https://www.yoyaku.city.shibuya.tokyo.jp/confirm/)
+- [Setagaya Keyaki Net guide](https://www.city.setagaya.lg.jp/01111/15611.html)
+- [Meguro reservation guide](https://www.city.meguro.tokyo.jp/kusei/onlineservice/shisetsuyoyaku/index.html)
+
+The browser tests inspect links locally and block external requests. They cannot establish current availability, registration eligibility or successful booking.
