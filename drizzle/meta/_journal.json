@@ -127,6 +127,27 @@
       "when": 1798194544305,
       "tag": "0017_finder_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798602445980,
+      "tag": "0018_video_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798604007188,
+      "tag": "0019_social",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798607348235,
+      "tag": "0020_team_games",
+      "breakpoints": true
     }
   ]
 }
