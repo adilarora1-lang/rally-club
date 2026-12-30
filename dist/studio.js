@@ -92,8 +92,8 @@ function recordingGuide() {
 function videoHub() {
   return heading(txt("動画で振り返る","Analyse my game")) + `
     <section class="reviewHero"><div class="stack">
-      <h2>${txt("ラリーをもう一度","Replay the rallies that matter")}</h2>
-      ${meta(txt("音や動きからラリーの候補を探します。映像で確認したショットや結果を記録し、次の練習に活かしましょう。","Find rallies from sound and movement. Confirm shots and outcomes to build your stats and choose a drill."))}
+      <h2>${txt("試合動画からラリーを探す","Skip straight to the rallies")}</h2>
+      ${meta(txt("音と動きからラリーの候補を探します。気になる場面を再生して、ウィナーやミスを記録すると、スタッツに反映されます。","Rally Club uses sound and movement to suggest rallies. Replay a point and mark a winner, an error or a double fault to build your stats."))}
       <div class="actions">${btn(txt("試合動画を選ぶ","Choose a match video"),"upload","lime")}${videoDemoLinks("ghost")}</div>
       ${videoPrivacy()}
     </div></section>
@@ -109,7 +109,7 @@ function videoHub() {
       ${btn(txt("練習動画を選ぶ","Choose a practice video"),"practice")}</section>
     <section class="section"><h2>${txt("自分のライブラリ","My recordings")}</h2>${uploadList() || meta(txt("このブラウザに保存した動画がここに表示されます。","Recordings saved in this browser will appear here."))}</section>
     <section id="managed-videos" aria-live="polite"></section>
-    <section class="section"><h2>${txt("みんなの動画","Community videos")}</h2>${meta(txt("プレーを見て、タイムスタンプ付きのコメントでフィードバック。","Watch a player’s recording and leave feedback at a timestamp."))}<div id="community" aria-live="polite"></div></section>`;
+    <section class="section"><h2>${txt("みんなの動画","Community videos")}</h2>${meta(txt("気になった場面で動画を止めて、その一球にコメントしてみよう。","Pause at the shot you want to talk about and leave a comment at that moment."))}<div id="community" aria-live="polite"></div></section>`;
 }
 function singlesHelp() {
   return txt("まず音や動きから候補を探します。選手の指定や詳しい分析は後からできます。","Start with sound or movement. Identify yourself or run deeper analysis later.");
@@ -498,7 +498,7 @@ function drawStats(s) {
     if(s.statFilter.split("/").length>2)s.statFilter="";
   }
   $("#stats-box").innerHTML =
-    `<h2>${txt("記録したスタッツ", "Point stats")}</h2>${meta(txt("再生位置で結果を記録すると集計されます。数字はタグを付けた場面の合計です。", "Counts come from tagged moments in this recording. Select a timestamp to check the footage."))}${picker}${!visible.length ? meta(txt("まだ記録がありません。未確認の項目は「—」です。","No saved stats yet. A dash means no confirmed tags.")) : ""}<div class="statStrip">${Object.entries(
+    `<h2>${txt("記録したスタッツ", "Point stats")}</h2>${meta(txt("記録したショットだけを集計します。項目を選んで絞り込み、時刻をタップするとその場面を再生できます。", "Stats include only the shots marked in this video. Choose a stat to see the matching shots, then tap a time to replay one."))}${picker}${!visible.length ? meta(txt("まだ記録がありません。未確認の項目は「—」です。","No saved stats yet. A dash means no confirmed tags.")) : ""}<div class="statStrip">${Object.entries(
       names,
     )
       .map(
@@ -508,7 +508,7 @@ function drawStats(s) {
       .join("")}</div><div class="strokeWrap">${visible.length ? strokeTable(visible) : ""}</div>${statList(s,visible)}${local && side==="player" ? practiceSuggestion(ownMatchTags(s.record)) : ""}${
       local
         ? '<label class="field">' +
-          txt("打ち方", "Stroke for manual tag") +
+          txt("球種", "Choose a stroke") +
           '<select id="manual-stroke">' +
           options(Object.entries(strokeNames()), "unknown") +
           '</select></label><div class="actions">' +

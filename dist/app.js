@@ -263,6 +263,11 @@ function nav(mobile = false) {
 let afterNavigate = null;
 function chrome() {
   document.documentElement.lang = lang;
+  const description = $('meta[name="description"]');
+  if (description) description.content = txt(
+    "東京でレベルの合うテニス仲間を探して、試合を企画。動画とスタッツでプレーを振り返ろう。",
+    "Find tennis partners at your level in Tokyo, organise games with friends and replay your shots alongside your match stats."
+  );
   $(".skip").textContent = txt("本文へ移動", "Skip to content");
   $("#mobile").setAttribute("aria-label", txt("メインメニュー", "Main navigation"));
   $("#header").innerHTML = `<div class="shell top">
@@ -335,8 +340,8 @@ function leagueCard() {
   );
 }
 function videoDemoLinks(primary="primary") {
-  return `<a class="btn ${primary}" href="review.html?lang=${lang}#practice">${txt("練習デモを見る","Try the practice demo")}</a>
-  <a class="btn ${primary==="ghost"?"ghost":""}" href="review.html?lang=${lang}#singles">${txt("試合デモを見る","Watch singles")}</a>`;
+  return `<a class="btn ${primary}" href="review.html?lang=${lang}#practice">${txt("練習デモを見る","Practice demo")}</a>
+  <a class="btn ${primary==="ghost"?"ghost":""}" href="review.html?lang=${lang}#singles">${txt("試合デモを見る","Singles demo")}</a>`;
 }
 function replayCard() {
   return `<div class="card pad stack"><h3>${txt("動画で振り返る","Video review")}</h3>
@@ -385,7 +390,7 @@ function gameShelf() {
   ];
   return `<section class="section homeShelf" aria-labelledby="nearby-title">
     <div class="sectionhead wrap">
-      <h2 id="nearby-title">${txt("参加できる募集", "Find your next game")}</h2>
+      <h2 id="nearby-title">${txt("東京のテニス募集", "Upcoming games in Tokyo")}</h2>
       <div class="actions">${link(txt("条件で探す", "All filters"), "play", "link")}${link(txt("練習相手を探す", "Find a hitting partner"), "players", "link")}</div>
     </div>
     <div class="chips shelfchips">${choices.map(([v, label]) => `<button type="button" class="chip ${featuredFormat === v ? "on" : ""}" data-a="featured" data-v="${v}" aria-pressed="${featuredFormat === v}">${label}</button>`).join("")}</div>
@@ -408,22 +413,22 @@ function homeHero() {
       ${[txt("プレー","Play"),txt("上達","Improve"),txt("仲間","Share")].map((name,i)=>`<button type="button" data-purpose="${i}" aria-pressed="${!i}">${name}</button>`).join("")}
     </div>
     <div data-purpose-panel="0">
-    <h1 class="heroTitle">${txt("東京で、","Find your game.")} <span>${txt("テニス仲間を。","Meet your people.")}</span></h1>
-    <p>${txt("東京でレベルの合う仲間を探そう。気軽に募集に参加したり、コートを探して仲間とリーグを始めたり。","Meet players at your level in Tokyo. Join a game, find a court or start a league with friends.")}</p>
+    <h1 class="heroTitle">${txt("東京でテニス。","Tennis in Tokyo,")} <span>${txt("レベルの合う人と。","at your level.")}</span></h1>
+    <p>${txt("仕事帰りに一人で参加。週末は友だちとダブルス。試合の動画を見返せば、次に練習したいことが見えてくる。","Join a game after work or organise weekend doubles with friends. Replay your rallies to see what to practise next.")}</p>
     <div class="heroActions">
-      ${link(txt("参加できる募集を探す", "Find a game") + '<small id="finder-home-count" aria-live="polite"></small><span aria-hidden="true">→</span>', "play", "btn lime")}
+      ${link(txt("募集を探す", "Find a game") + '<small id="finder-home-count" aria-live="polite"></small><span aria-hidden="true">→</span>', "play", "btn lime")}
       ${btn(txt("参加者を募集する", "Organise a game"), "postoptions", "ghost")}
       ${link(txt("動画で振り返る", "Analyse my game"), "video", "btn ghost")}
     </div>
     </div>
     <div data-purpose-panel="1" hidden>
-      <h1 class="heroTitle">${txt("気になる一球を、","Watch it back.")} <span>${txt("次の練習へ。","Know what to try.")}</span></h1>
-      <p>${txt("動画は自分だけ。ラリー候補から気になる打球を選び、記録したスタッツと映像を見比べて、次の練習テーマを決めましょう。","Review your footage privately. Jump from a stat to the shot, compare your swings and choose one thing to practise.")}</p>
+      <h1 class="heroTitle">${txt("どのショットで","Which shots")} <span>${txt("失点してる？","cost you points?")}</span></h1>
+      <p>${txt("試合動画からラリーの候補を見つけます。ミスやウィナーを記録したら、スタッツからその一球を再生。動画は共有するまで非公開です。","Review the rallies we find in your video. Mark winners and errors, then replay them from your stats. Videos are private until shared.")}</p>
       <div class="heroActions">${link(txt("自分のプレーを振り返る","Review my game"),"improve","btn lime")}${videoDemoLinks("ghost")}</div>
     </div>
     <div data-purpose-panel="2" hidden>
-      <h1 class="heroTitle">${txt("また一緒に、","Stay in touch.")} <span>${txt("打ちませんか。","Play again.")}</span></h1>
-      <p>${txt("友だちとチームを作って、勝った日も負けた日も記録をシェア。自分だけが映った動画で、気になる一球にコメントをもらおう。","Make a team with friends. Share a win, a tough loss or a clip of yourself and get feedback on the shot that mattered.")}</p>
+      <h1 class="heroTitle">${txt("来週も一緒に","Same time")} <span>${txt("打ちませんか？","next week?")}</span></h1>
+      <p>${txt("友だちとチームを作って、次の試合を企画しよう。スコアをシェアしたり、動画でフォームの相談もできます。","Start a team with friends and plan your next game. Post a score or share a clip of your swing for feedback.")}</p>
       <div class="heroActions">${link(txt("仲間とシェア","Share with friends"),"share","btn lime")}${link(txt("選手を探す","Find players"),"players","btn ghost")}${link(txt("友だち","My friends"),"friends","btn ghost")}</div>
     </div>
   </div><div class="photo" role="img" aria-label="${txt("東京スカイツリーを背景に、男子ダブルスでサーブを打つ選手とリターンを待つ相手ペア", "A player serves in a men's doubles match with Tokyo Skytree beyond the court.")}"></div></section>`;
@@ -472,9 +477,8 @@ function waitlistPreview() {
 }
 function organisePreview() {
   return `<section class="section homeStory"><div class="stack">
-    <h2>${txt("仲間とコートに集まろう", "Get your friends on court")}</h2>
-    <strong>${txt("コート1面。定員4人。招待リンクは1つ。", "One court. Four spots. One link.")}</strong>
-    <p>${txt("コートが取れたら、LINEグループに招待リンクをシェア。満員でも、同じリンクからキャンセル待ちができます。空きが出たら、キャンセル待ちの先頭の人に最長30分間、枠を確保します。", "Got a court? Share one link in your LINE group. Friends can join the game or the waitlist. If someone cancels, the next player has up to 30 minutes to accept.")}</p>
+    <h2>${txt("コートが取れたら、LINEで招待", "Got a court? Invite friends on LINE.")}</h2>
+    <p>${txt("リンクひとつで参加もキャンセル待ちも。空きが出たら、順番待ちの先頭の人が参加を決めるまで、最長30分間その枠を確保します。", "Send one link to your group. Friends can join or get on the waitlist if it’s full. When someone cancels, the first person in line gets up to 30 minutes to take the spot.")}</p>
     <div class="actions">${link(txt("キャンセル待ちを試す", "Try the waitlist"),"session/demo")}${link(txt("リーグに参加・作成", "Join or start a league"),"clubs","link")}</div>
   </div>${waitlistPreview()}</section>`;
 }
@@ -483,8 +487,8 @@ const practiceLabel = i => [txt("1本目","First swing"),txt("低い打点","Low
 function analysisPreview() {
   return `<section class="section homeStory">
     <div class="stack">
-      <h2>${txt("バックハンド30本を見比べる","Compare 30 backhands")}</h2>
-      <p>${txt("実際の練習動画で、AIが見つけた打点をスローで確認。試合デモでは、検出から漏れたショットも見比べられます。","Jump straight to a swing and compare contact heights in slow motion. Then watch three singles rallies and see which shots the scanner missed.")}</p>
+      <h2>${txt("低い球、打点はどこ？","Where do you make contact on a low backhand?")}</h2>
+      <p>${txt("練習デモでは、バックハンド30本から見たい一球を選べます。低い球と外に振られたときの打点を、スローで見比べてみよう。","The practice demo lets you replay any of 30 backhands. Compare a low ball and a wide one at half speed. How far in front does the player make contact?")}</p>
       <div class="actions">${videoDemoLinks()}</div>
     </div>
     <div class="exampleReplay card">
@@ -508,8 +512,8 @@ function playExamplePoint(i) {
 function welcome() {
   const joined = allGames().filter(g => g.date >= tokyoToday() && state.joined?.[g.id]);
   return homeHero() + gameShelf() + analysisPreview() + organisePreview() + `
-    <section class="section stack moreDemos"><h2>${txt("デモで試す","More demos")}</h2>
-      <div class="actions">${action(txt("メンバーのホーム", "Member home"),"member")}${action(txt("リーグ順位・日程","League standings and fixtures"),"demo")}</div>
+    <section class="section stack moreDemos"><h2>${txt("リーグ戦のデモ","Explore a sample league")}</h2>
+      <div class="actions">${action(txt("参加者のホーム画面", "View a player’s home page"),"member")}${action(txt("リーグ順位・日程","League standings and fixtures"),"demo")}</div>
       ${joined.length ? `<details class="sampleGames"><summary>${txt("参加予定のデモ","Your demo games")}</summary>${gameRows(joined)}</details>` : ""}
     </section>`;
 }
@@ -1085,15 +1089,15 @@ function applyFilters(values, quick = "") {
 }
 function play() {
   const {search,demos} = finderContent();
-  return `<div class="pageTop playHeading"><h1>${txt("参加できる募集を探す","Find a game")}</h1>
+  return `<div class="pageTop playHeading"><h1>${txt("募集を探す","Find a game")}</h1>
       ${btn(txt("参加者を募集する","Organise a game"),"postoptions","small")}
     </div>
     <div id="finder-search">${search}</div>
     <div id="player-discovery" tabindex="-1"></div>
     <div class="actions finder-directory">${link(txt("名前で選手を探す","Look up a player by name"),"players","link")}</div>
     <details class="sampleGames"><summary>${txt("デモで参加を試す","Try a demo game")}</summary>
-      ${meta(txt("この端末で試せます。実際の予約は行いません。","Practise here without making a real booking."))}
-      ${btn(txt("デモで募集を試す","Practise hosting a demo"),"demopost","small")}
+      ${meta(txt("この端末で試せます。実際の予約は行いません。","See how joining works without taking a real spot."))}
+      ${btn(txt("募集の作成を試す","Try organising a game"),"demopost","small")}
       <div id="finder-demos">${demos}</div>
     </details>`;
 }
@@ -2286,8 +2290,8 @@ function getActions() {
         txt("Rally Clubについて", "About Rally Club"),
         "<p>" +
           txt(
-            "Rally Clubは現在無料です。試合を募集し、自分の動画を分析して、仲間とプレーを振り返れます。",
-            "Rally Club is free during the MVP. Post games, review your own recordings and discuss a point with other players.",
+            "Rally Clubは、東京でテニスを楽しむ人のためのサービスです。レベルの合う相手を探したり、仲間とリーグ戦を開いたり、試合の動画とスタッツを見ながら次の練習目標を決めたりできます。日本語と英語に対応し、現在は無料で使えます。",
+            "Rally Club helps tennis players in Tokyo find partners at their level, organise games and run leagues with friends. Review your match video alongside your stats to decide what to practise next. Available in Japanese and English. Currently free to use.",
           ) +
           "</p>",
       ),

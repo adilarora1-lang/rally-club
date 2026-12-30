@@ -102,7 +102,7 @@ function sessionCreatePage() {
   return `<section class="hostPage">
     <div class="pageTop"><div class="spread wrap"><h1>${txt("参加者を募集する","Organise a game")}</h1>
       ${link(txt("閉じる","Close"),qs().has("team")?"share?view=teams":"play","btn small")}</div>
-      ${meta(txt("1面から始めて、コートや時間帯を追加できます。施設は別途ご予約ください。","Start with one court. Add courts or times as needed. Book the facility separately."))}
+      ${meta(txt("会場と日時を決めて、参加者を募集しましょう。コートの予約は施設で別途お願いします。","Choose a venue and time, then invite players. You’ll need to book the court directly with the venue."))}
     </div>
     <div id="host-editor">${meta(txt("入力内容を確認中…","Checking for a draft…"))}</div>
     <div class="actions">${link(txt("キャンセル待ちを試す","Try the waitlist demo"),"session/demo","link")}

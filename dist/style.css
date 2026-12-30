@@ -267,7 +267,7 @@ h3 {
   text-wrap:balance;
 }
 :lang(ja).heroTitle {
-  font: 800 clamp(2rem, 3.45vw, 3.3rem)/1.25 var(--body);
+  font: 800 clamp(1.8rem, 3.45vw, 3.3rem)/1.25 var(--body);
 }
 .heroActions {
   display:grid;
@@ -288,6 +288,7 @@ h3 {
   color: #d5e5dc;
   font-size: 1.02rem;
   max-width: 35ch;
+  text-wrap: balance;
 }
 .photo {
   position: relative;

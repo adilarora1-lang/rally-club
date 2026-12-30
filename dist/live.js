@@ -305,8 +305,8 @@ function renderInventory(el) {
       txt("現在、参加できる募集はありません。","No open games right now.");
     html+='<div class="gameEmpty">'+meta(message)+'<div class="actions">'+
       (finder ? `<button type="button" class="btn primary small" data-play-go="players">${txt("近いレベルの相手を探す","Find players at my level")}</button>
-        <button type="button" class="btn small" data-play-go="courts">${txt("空きコートを探す","Find a court")}</button>` : link(txt("テニスできる日時を登録","I’m free to play"),"play?availability=1","btn primary small"))+
-      link(txt("招待を試す","Try a private invite"),"session/demo","link")+'</div></div>';
+        <button type="button" class="btn small" data-play-go="courts">${txt("空きコートを探す","Find a court")}</button>` : link(txt("空き時間を登録する","Set my availability"),"play?availability=1","btn primary small"))+
+      link(txt("招待のデモを見る","Try a sample invite"),"session/demo","link")+'</div></div>';
   }
   html+=items.slice(0,el._shown).map(publicGameRow).join("");
   if (items.length>el._shown)
@@ -315,7 +315,7 @@ function renderInventory(el) {
   if (alternatives.length) {
     const labels={area:txt("別のエリア","Different area"),format:txt("別の種目","Different format"),
       when:txt("別の曜日・時間帯","Different day or time"),date:txt("別の日","Different date"),level:txt("別のレベル","Different level")};
-    html+=`<section class="finder-alternatives"><h3>${txt("条件を1つ変えると","One filter away")}</h3>
+    html+=`<section class="finder-alternatives"><h3>${txt("条件を1つ変えると参加できる募集","Games that match all but one filter")}</h3>
       ${alternatives.map(({g,changes})=>`<div><span class="finder-difference">${labels[changes[0]]}</span>${meta(dayLabel(g.date)+" · "+esc(g.hour)+" · "+esc(g.venue||g.station)+" · "+sessionFormat(g.format)+(g.level?" · "+lvl(String(g.level)):""))}${btn(txt("この条件を外す","Remove this filter"),"broaden","small",changes[0])}</div>`).join("")}</section>`;
   }
   // Keep an unfinished spare-place name through refreshes and pagination.

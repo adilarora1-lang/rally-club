@@ -86,7 +86,7 @@ async function mountSocial() {
     if (me.listed) choices.push(["public", txt("全体公開（誰でも閲覧可）", "Public · anyone can read")]);
     const logs = recordings?.scope === account.library ? readPractice().logs : [];
     const months = [...new Set(logs.map((l) => l.date.slice(0, 7)))].sort().reverse();
-    return `<details class="card pad social-compose"><summary>${txt("＋ プレーの記録やひとことを投稿", "＋ Share a result or update")}</summary>
+    return `<details class="card pad social-compose"><summary>${txt("＋ 試合結果や近況を投稿", "＋ Share a score or update")}</summary>
       <form class="stack" id="social-draft" autocomplete="off">
       <label class="field">${txt("ひとこと（任意）", "Message (optional)")}
         <textarea name="text" maxlength="280" rows="3" placeholder="${txt("今日はサーブが好調！", "My serve finally clicked today!")}"></textarea></label>
@@ -207,7 +207,7 @@ async function mountSocial() {
   }
   function teamPanel() {
     return `<h2>${txt("招待制チーム", "Invite-only teams")}</h2>
-      ${meta(txt("代表が友だちを招待します。メンバーは表示名や投稿を共有でき、誰でもゲームを企画できます。友だちを解除しても所属は続きます。", "Captains invite mutual friends. Members share display names and team posts. Any member can organise a game. Removing a friend doesn’t end membership."))}
+      ${meta(txt("チームを作って友だちを招待しましょう。メンバー同士で表示名とチームの投稿を共有し、誰でも次の試合を企画できます。友だちを解除してもチームには残ります。", "Team captains invite friends. All members can see each other’s display names, read team posts and organise games. If you unfriend someone, they stay on the team."))}
       ${teams.map(roster).join("")}
       <form id="new-team" class="card pad stack"><label class="field">${txt("新しいチーム名", "New team name")}
         <input name="name" maxlength="40" required placeholder="${txt("日曜テニス", "Sunday tennis")}"></label>
@@ -252,7 +252,7 @@ async function mountSocial() {
         ? txt("この選手の投稿", "Player posts")
         : view === "mine"
           ? txt("自分の投稿", "My posts")
-          : txt("みんなの近況", "Public activity");
+          : txt("みんなの投稿", "Public posts");
     if (data.next) query.set("before", data.next);
     return `${view === "friends" ? friends() : `<h2>${title}</h2>`}${team ? teamGamePanel(team) : ""}
       ${
@@ -296,7 +296,7 @@ async function mountSocial() {
       ? ""
       : data.signedIn
         ? link(txt("プロフィールを作成して投稿", "Create a profile to post"), "account", "btn primary")
-        : `<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=%2F%23share">${txt("ログインして仲間とつながる", "Sign in to connect and post")}</a>`;
+        : `<a class="btn primary" target="_top" href="/signin-with-chatgpt?return_to=%2F%23share">${txt("ログインして交流する", "Sign in to add friends and post")}</a>`;
     const body =
       view === "players"
         ? await directory()

@@ -449,7 +449,7 @@ function hitEditor(data) {
     ["friends",txt("友だちのみ","Mutual friends only")],
     ["all",txt("条件の合う選手","All compatible players")],
     ["off",txt("誰にも見せない","Nobody · game alerts only")]];
-  return `<details class="hit-editor"><summary>${p ? txt("空き時間と公開範囲を編集","Edit availability and privacy") : txt("テニスできる日時を登録","I’m free to play")}</summary>
+  return `<details class="hit-editor"><summary>${p ? txt("空き時間と公開範囲を編集","Edit availability and privacy") : txt("空き時間を登録する","Set my availability")}</summary>
     <form class="stack" data-hit-form="save">
       <div class="grid2">
         <label class="field">${txt("エリアまたは駅名（1か所）","One area or station")}
@@ -509,10 +509,10 @@ function hitAlerts(games, expanded=games.length===1) {
 function hitPanel(data, filters) {
   const title = `<h2>${txt("練習相手を探す","Find a hitting partner")}</h2>`;
   const intro = meta(txt("コートは未定でも大丈夫です。登録した時間は、条件の合う相手に重なる時間だけ表示されます。友だち限定や非公開も選べます。",
-    "No court needed. Players who match see only the time you share. You can limit this to friends or keep your times private."));
+    "You can find a partner before booking a court. Other players only see times when you’re both free. You can share with friends only or keep your times private."));
   if (!data.eligible) return title + intro + meta(txt("登録にはログインと公開プロフィールが必要です。表示名・レベル・テニス歴は誰でも見られます。",
-    "Sign in and make your profile public to register. Anyone can see your display name, level and years played.")) +
-    (route()==="account" ? "" : link(txt("テニスできる日時を登録","I’m free to play"), "account?availability=1","btn primary"));
+    "To share your availability, sign in and make your profile public. Anyone can see your display name, level and years played.")) +
+    (route()==="account" ? "" : link(txt("空き時間を登録する","Set my availability"), "account?availability=1","btn primary"));
   const {plan:p, inbox, people, games, muted, today} = data;
   const muteList = muted.length ? `<details><summary>${txt("ミュート中","Muted players")} (${muted.length})</summary>
     ${muted.map(m=>`<div class="spread wrap hit-person">${esc(m.name)}${hitButton("unmute",txt("解除","Unmute"),m.id)}</div>`).join("")}</details>`:"";

@@ -269,16 +269,16 @@ function improveLibrary(records, record) {
    ]),
    record.id,
  )}</select></label>`
-     : `<div><h2>${txt("1本の動画から始めよう", "Start with one recording")}</h2>
- <p>${txt("自分のショットに結果と球種をつけると、ここで得意なプレーや練習のヒントを動画で確認できます。", "Tag your shots in Stats, then come back to compare clips and pick one thing to practise.")}</p></div>`
+     : `<div><h2>${txt("どのプレーを見直したい？", "What would you like to work on?")}</h2>
+ <p>${txt("例えば、バックハンドのミスを「スタッツ」に記録すると、ここで映像を見比べられます。フォームを確認するなら練習動画を選びましょう。", "Choose a match video and mark shots in Stats. Compare clips here to spot patterns in your misses. For a closer look at your technique, choose a practice video.")}</p></div>`
  }
- <div class="actions">${btn(txt("試合動画を追加", "Add match"), "upload", "primary")}${btn(txt("練習動画を追加", "Add practice"), "practice")}</div>
+ <div class="actions">${btn(txt("試合動画を選ぶ", "Choose match video"), "upload", "primary")}${btn(txt("練習動画を選ぶ", "Choose practice video"), "practice")}</div>
  ${reels.length ? `<details><summary>${txt("ハイライト", "Highlights")} (${reels.length})</summary><div class="stack">${reels.map((r) => link(esc(r.name), "recording/" + r.id, "link")).join("")}</div></details>` : ""}
  </section>`;
 }
 function improveGoal(record, cue, checks) {
   return `<section class="im-goal card pad stack">
- <h2>${txt("練習目標", "One practice goal")}</h2>
+ <h2>${txt("次の練習目標", "My next practice goal")}</h2>
  ${cue ? `<p class="focusNote">${esc(cue)}</p>` : ""}
  <form id="im-goal" class="stack" autocomplete="off">
  <label class="field">${cue ? txt("目標を変更", "Change goal") : txt("次回は何を練習しますか？", "What will you practise next?")}
