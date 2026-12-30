@@ -2,6 +2,7 @@ import {
   index,
   integer,
   primaryKey,
+  foreignKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -48,10 +49,12 @@ export const videos = sqliteTable(
     recovery: text("recovery"),
     bytes: integer("bytes").notNull(),
     audience: text("audience").notNull().default("pending"),
+    sharedBy: text("shared_by"),
+    featuredAt: integer("featured_at"),
     tags: text("tags").notNull().default("[]"),
     created: integer("created").notNull(),
   },
-  (t) => [index("videos_audience_created").on(t.audience, t.created), index("videos_session").on(t.sessionId, t.created)],
+  (t) => [index("videos_audience_created").on(t.audience, t.created), index("videos_session").on(t.sessionId, t.created), index("videos_profile").on(t.sharedBy,t.audience,t.featuredAt)],
 );
 
 export const videoComments = sqliteTable(
@@ -229,3 +232,44 @@ export const finderPushKeys = sqliteTable("finder_push_keys", {
   publicKey: text("public_key").notNull(),
   privateKey: text("private_key").notNull(),
 });
+
+// Membership is explicit and separate from a host's private regular groups.
+export const socialTeams = sqliteTable("social_teams", {
+  id: text("id").primaryKey(),
+  captain: text("captain").notNull().references(() => playerProfiles.id),
+  name: text("name").notNull(),
+});
+export const socialMembers = sqliteTable("social_members", {
+  team: text("team").notNull().references(() => socialTeams.id,{onDelete:"cascade"}),
+  player: text("player").notNull().references(() => playerProfiles.id),
+  accepted: integer("accepted").notNull().default(0),
+}, t => [primaryKey({columns:[t.team,t.player]}),index("social_player").on(t.player)]);
+export const socialPosts = sqliteTable("social_posts", {
+  id: text("id").primaryKey(),
+  author: text("author").notNull().references(() => playerProfiles.id),
+  audience: text("audience").notNull(),
+  team: text("team").references(() => socialTeams.id,{onDelete:"cascade"}),
+  content: text("content").notNull(),
+  created: integer("created").notNull(),
+}, t => [index("social_recent").on(t.created,t.id),index("social_author").on(t.author,t.created)]);
+export const socialCheers = sqliteTable("social_cheers", {
+  post: text("post").notNull().references(() => socialPosts.id,{onDelete:"cascade"}),
+  player: text("player").notNull().references(() => playerProfiles.id),
+  kind: text("kind").notNull(),
+}, t => [primaryKey({columns:[t.post,t.player]})]);
+
+// Snapshot of the invited roster. Leaving removes access through the team.
+// A session itself is still link-only and its reservations are independent.
+export const socialGameInvites = sqliteTable("social_game_invites", {
+  session: text("session").notNull().references(() => courtSessions.id,{onDelete:"cascade"}),
+  team: text("team").notNull(),
+  sender: text("sender").notNull(),
+  player: text("player").notNull(),
+  expires: integer("expires").notNull(),
+  dismissed: integer("dismissed").notNull().default(0),
+}, t => [
+  primaryKey({columns:[t.session,t.player]}),
+  foreignKey({columns:[t.team,t.player],foreignColumns:[socialMembers.team,socialMembers.player]}).onDelete("cascade"),
+  foreignKey({columns:[t.team,t.sender],foreignColumns:[socialMembers.team,socialMembers.player]}).onDelete("cascade"),
+  index("social_upcoming").on(t.player,t.expires),
+]);
