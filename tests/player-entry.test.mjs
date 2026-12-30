@@ -24,7 +24,7 @@ function browser(search = "") {
 }
 
 for (const [search, labels] of [
-  ["", ["参加できる募集を探す", "参加者を募集する", "動画で振り返る"]],
+  ["", ["募集を探す", "参加者を募集する", "動画で振り返る"]],
   ["?lang=en", ["Find a game", "Organise a game", "Analyse my game"]],
 ]) {
   test("Three player actions, real listings and separate demos " + (search || "default"), () => {
