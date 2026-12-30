@@ -6,6 +6,9 @@ import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPlayerFlow } from "../tests/e2e/player-flow.mjs";
+import { runCoachHandFlow } from "../tests/e2e/coach-hand-flow.mjs";
+import { runCoachFlow } from "../tests/e2e/coach-flow.mjs";
+import { runNetReviewFlow } from "../tests/e2e/net-review-flow.mjs";
 import { runVideoFlow } from "../tests/e2e/video-flow.mjs";
 import { runLeagueFlow } from "../tests/e2e/league-flow.mjs";
 import { runFocusFlow } from "../tests/e2e/focus-flow.mjs";
@@ -20,7 +23,20 @@ import { runVenueFlow, runPlacesFlow } from "../tests/e2e/venue-flow.mjs";
 
 import { runGameAlertsFlow } from "../tests/e2e/game-alerts-flow.mjs";
 
+import {runProfileClipsFlow} from "../tests/e2e/profile-clips-flow.mjs";
+
+import { runCourtFlow } from "../tests/e2e/play-courts-flow.mjs";
+
+import { runImproveFlow } from "../tests/e2e/improve-flow.mjs";
+
+import { runSocialFlow, runTeamGameFlow } from "../tests/e2e/social-flow.mjs";
+
 const flows = {
+  profileclips: runProfileClipsFlow,
+  courts: runCourtFlow,
+  improve: runImproveFlow,
+  social: runSocialFlow,
+  team: runTeamGameFlow,
   alerts: runGameAlertsFlow,
   venue: runVenueFlow,
   places: runPlacesFlow,
@@ -30,9 +46,16 @@ const flows = {
   focus: runFocusFlow,
   league: runLeagueFlow,
   video: runVideoFlow,
+  coachhand: runCoachHandFlow,
+  coach: runCoachFlow,
+  netreview: runNetReviewFlow,
   player: runPlayerFlow,
 };
-const available = flows;
+const available = {
+  ...flows,
+  ...await import("../tests/e2e/on-court.mjs"),
+  ...await import("../tests/e2e/player-audiences.mjs"),
+};
 const filter = process.env.E2E_FLOW;
 if (filter && filter.split(",").some((key) => !Object.hasOwn(available, key)))
   throw Error("Unknown E2E_FLOW");

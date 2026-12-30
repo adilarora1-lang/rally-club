@@ -32,7 +32,11 @@ const paths = [
   "style.css",
   "app.js",
   "courts.js",
+  "play-courts.js",
+  "play-courts.css",
   "accounts.js",
+  "social.js",
+  "social.css",
   "game-alerts.js",
   "push-worker.js",
   "rally.webmanifest",
@@ -41,12 +45,23 @@ const paths = [
   "player-review.js",
   "progress.js",
   "progress.css",
+  "improve.css",
+  "improve.js",
   "live.js",
   "sessions.js",
   "league-rules.js",
   "league.js",
   "reels.js",
   "recordings.js",
+  "video-sharing.js",
+  "forehand-scan.js",
+  "coach-court.js",
+  "video-coach.js",
+  "net-tracking.js",
+  "player-follow.js",
+  "player-zoom.js",
+  "net-review.js",
+  "forehand.js",
   "studio.js",
   "court-scan.js",
   "match-scan.js",
@@ -88,6 +103,7 @@ await writeFile(
     "\n" +
     (await readFile(new URL("../worker/videos.mjs", import.meta.url), "utf8")) +
     "\n"+push.outputFiles[0].text+"\n"+(await readFile(new URL("../worker/game-alerts.mjs",import.meta.url),"utf8")) +
+    (await readFile(new URL("../worker/social.mjs",import.meta.url),"utf8")) + "\n" +
     (await readFile(new URL("../worker/profiles.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/line.mjs",import.meta.url),"utf8")) +
     (await readFile(new URL("../worker/availability.mjs",import.meta.url),"utf8")) +

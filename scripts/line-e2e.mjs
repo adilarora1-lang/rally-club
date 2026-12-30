@@ -105,7 +105,14 @@ for (const engine of ["chrome", "webkit"])
       assert.equal(url.origin, "https://line.me");
       assert.equal(url.pathname, "/R/oaMessage/%40example/");
       await page.click(".linePair summary");
-      const code = await page.innerText(".linePair code");
+      // WebKit can return empty rendered text just after opening <details>.
+      // Require the fallback code to be visible before comparing it to the link.
+      const fallback = page.locator(".linePair details[open] code");
+      await fallback.waitFor({ state: "visible" });
+      await page.waitForFunction(() =>
+        document.querySelector(".linePair details[open] code")?.innerText.trim(),
+      );
+      const code = await fallback.innerText();
       assert.equal(decodeURIComponent(url.search.slice(1)), code);
       await layout(page, lang);
       async function webhook(data) {
