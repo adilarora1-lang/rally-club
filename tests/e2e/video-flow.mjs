@@ -33,6 +33,8 @@ async function publish(p, audience, attach) {
   const form = p.locator(share);
   await form.locator("[name=audience]").selectOption(audience);
   await form.locator("[name=includeSession]").setChecked(attach);
+  if (audience==="public") await form.locator("[name=solo]").check();
+  await form.locator("[name=includeTags]").check();
   await form.locator("[name=consent]").check();
   const { id } = await submit(p, share + " button", "/publish");
   await visible(p, "[data-studio=revoke]");

@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { fixture, click, visible, layout, submit } from "./helpers.mjs";
+
+export async function runProfileClipsFlow(options) {
+  const {page,go,check,api}=fixture(options),lang=options.lang;
+  const a=await page(crypto.randomUUID()),b=await page(crypto.randomUUID()),anon=await page();
+  const profile=async (p,name)=>(await api(p,"profiles/me",{name,level:"5",years:6,listed:true})).profile.id;
+  const id=await profile(a,"Server"),friend=await profile(b,"Receiver");
+  await api(a,"profiles/friends",{action:"request",id:friend});
+  await api(b,"profiles/friends",{action:"accept",id});
+  await go(a,"welcome",".purpose-switch");
+  for(const n of [1,2,0]){
+    await click(a,'[data-purpose="'+n+'"]');
+    await visible(a,'[data-purpose-panel="'+n+'"]');
+    await layout(a,lang);
+  }
+  const share=async audience=>{
+    await go(a,"video",".practiceEntry button");
+    await click(a,".practiceEntry button");
+    const sample=fileURLToPath(new URL("../../dist/assets/point-0.webm",import.meta.url));
+    await a.locator("#uploadform input[type=file]").setInputFiles(sample);
+    await click(a,"#uploadform button.primary");
+    await click(a,"[data-mode=stats]");
+    await a.waitForFunction(()=>document.querySelector("#own-player")?.readyState>=2);
+    await a.selectOption("#manual-stroke","backhand");
+    await click(a,"[data-studio=tag][data-value=winner]");
+    await visible(a,"[data-studio=untag]");
+    await click(a,"[data-mode=share]");
+    await visible(a,".clip-private");
+    await click(a,".share-full summary");
+    const form=a.locator("#publish-recording");
+    assert.equal(await form.locator("[name=includeTags]").isChecked(),false);
+    await form.locator("[name=consent]").check();
+    await form.locator("[name=audience]").selectOption(audience);
+    assert.equal(await form.locator("[name=consent]").isChecked(),false);
+    assert.equal(await form.locator("[name=solo]").evaluate(x=>x.validity.valueMissing),true);
+    await form.locator("[name=solo]").check();
+    await form.locator("[name=consent]").check();
+    const copy=await submit(a,"#publish-recording button","/publish");
+    await visible(a,"[data-studio=revoke]");
+    await layout(a,lang);
+    assert.deepEqual((await api(a,"videos/"+copy.id)).tags,[]);
+    return copy.id;
+  };
+  const first=await share("friends");
+  await go(b,"share",'[data-friend-clips] a[href="#watch/'+first+'"]');
+  await click(b,"[data-friend-clips] a");
+  await visible(b,"#video-reply");
+  await api(anon,"videos/"+first,undefined,404);
+  await api(a,"profiles/friends",{action:"remove",id:friend});
+  await api(b,"videos/"+first,undefined,404);
+  const second=await share("public");
+  assert.equal((await api(anon,"videos/featured/"+id)).items.length,0);
+  await go(a,"share","[data-feature]");
+  await click(a,"[data-feature]");
+  await a.check("#pin-clip input");
+  await click(a,"#pin-clip button");
+  await visible(a,"[data-unfeature]");
+  await go(anon,"player/"+id,'.featured-clips a[href="#watch/'+second+'"]');
+  await layout(anon,lang);
+  await click(anon,".featured-clips a");
+  await visible(anon,"#video-reply");
+  await click(a,"[data-unfeature]");
+  await visible(a,"[data-feature]");
+  assert.equal((await api(anon,"videos/featured/"+id)).items.length,0);
+  await click(a,'[data-studio=remove-copy][data-value="'+second+'"]');
+  await a.waitForSelector("[data-feature]",{state:"detached"});
+  await api(anon,"videos/"+second,undefined,404);
+  check();
+}

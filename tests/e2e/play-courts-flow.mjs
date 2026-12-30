@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { fixture, visible, click, layout } from "./helpers.mjs";
+
+export async function runCourtFlow(options) {
+  const { lang, mobile } = options, ja = lang === "ja";
+  const { page, go, check } = fixture(options);
+  const p = await page(mobile ? undefined : crypto.randomUUID());
+  const toggle = ".play-shortcuts [data-play-go=courts]";
+  const venue = "有明テニスの森公園", query = p.locator("#court-query");
+  const portal = "https://kouen.sports.metro.tokyo.lg.jp/web/";
+  const field = name => p.locator("#session-create [name="+name+"]").first();
+  await go(p,"play",toggle);
+  await click(p,toggle);
+  await visible(p,"#court-more");
+  await layout(p,lang);
+  if (process.env.COURT_SHOTS) {
+    await p.waitForTimeout(550);
+    await p.screenshot({path:".local/play30/"+lang+mobile+".png"});
+  }
+  await click(p,"#court-more");
+  assert.equal(await p.locator(".court-choice").count(),12);
+  await query.fill("光が丘テニスクラブ");
+  assert.equal(await p.locator(".court-choice").count(),1);
+  assert.equal(await p.locator(".court-choice .court-operator").count(),0);
+  await p.locator("#court-linked").check();
+  assert.equal(await p.locator(".court-choice").count(),0);
+  await click(p,"#court-clear");
+  await p.locator("#play-court-ward").selectOption("koto");
+  await query.fill(ja ? "Ariake Tennis Park" : "有明テニスの森駅");
+  await p.locator("#court-linked").check();
+  await click(p,'.langs [data-v="'+(ja?"en":"ja")+'"]');
+  assert.equal(await p.locator("#play-court-ward").inputValue(),"koto");
+  assert.equal(await p.locator("#court-linked").isChecked(),true);
+  await click(p,'.langs [data-v="'+lang+'"]');
+  const row=p.locator(".court-choice").filter({hasText:venue});
+  const link=row.locator(".court-operator");
+  assert.equal(await link.getAttribute("href"),portal);
+  assert.equal(await link.getAttribute("rel"),"noopener noreferrer");
+  assert.equal(await link.getAttribute("target"),"_blank");
+  await p.locator('#filters [name=date]').fill("2099-11-17");
+  await row.locator("[data-play-go=here]").click();
+  assert.equal(await p.locator("#court-finder").isVisible(),false);
+  assert.equal(await p.locator("#finder-selected input").inputValue(),ja ? venue : "Ariake Tennis Park");
+  await click(p,".play-shortcuts [data-play-go=games]");
+  await visible(p,"#public-games [data-play-go=players]");
+  await click(p,"#public-games [data-play-go=players]");
+  await visible(p,"#player-discovery .hit-panel h2");
+  assert.equal(await p.locator("#player-discovery:focus").count(),1);
+  await click(p,"#public-games [data-play-go=courts]");
+  await row.locator("[data-play-go=host]").click();
+  await visible(p,"#session-create");
+  assert.equal(await field("venue").inputValue(),venue);
+  assert.equal(await field("courtStatus").inputValue(),"pending");
+  assert.equal(await field("date").inputValue(),"2099-11-17");
+  assert.equal(await field("visibility").inputValue(),"unlisted");
+  assert.equal(await p.locator("[data-venue-operator] a").getAttribute("href"),portal);
+  await field("venue").fill("Test venue");
+  assert.equal(await p.locator("[data-venue-operator] a").count(),0);
+  await go(p,"play",toggle);
+  await click(p,toggle);
+  await query.fill(venue);
+  p.removeAllListeners("dialog");
+  const confirmation=p.waitForEvent("dialog").then(async dialog=>{
+    await dialog.dismiss();
+    assert.equal(dialog.type(),"confirm");
+  });
+  await Promise.all([confirmation,row.locator("[data-play-go=host]").click()]);
+  await click(p,"#court-finder [data-play-go=close]");
+  const shortcut = p.locator('.play-shortcuts [href="#league"]');
+  const shift = await shortcut.evaluate(async el => {
+    const y = el.getBoundingClientRect().top;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return Math.abs(el.getBoundingClientRect().top-y);
+  });
+  assert.ok(shift < 1, "Play shortcuts moved after the court finder closed");
+  await click(p,'.play-shortcuts [href="#league"]');
+  await visible(p,"#leagueform");
+  await go(p,"session/new","#session-create");
+  assert.equal(await field("venue").inputValue(),"Test venue");
+  await layout(p,lang);
+  check();
+}

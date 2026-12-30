@@ -171,45 +171,52 @@ export async function runDiscoveryFlow(options) {
     },
     201,
   );
-  for (const p of [a, b]) {
-    await api(p, "profiles/me", {
-      name: p === a ? "Aki" : "Ryo",
-      years: 6,
-      level: "7",
-      listed: true,
-    });
-    await go(p, p === a ? "play" : "players", ".hit-editor summary");
-    await click(p, ".hit-editor summary");
-    const f = p.locator(".hit-editor form");
-    await f.locator("[name=area]").fill(p === a ? area : partnerArea);
-    await f.locator("[name=audience]").selectOption("all");
-    if (p === a) await f.locator("[name=repeat]").selectOption(day);
-    else await f.locator("[name=date]").fill(date);
-    await f.locator("[name=alerts]").check();
-    if (p === a) {
-      await p.fill("#filters [name=area]", "No matching venue");
-      await click(p, "#filters button.primary");
-      assert.equal(await f.locator("[name=area]").inputValue(), area);
+  // All languages share a preview. A failure must not leave a second matching
+  // listing or an available partner in the following browser's scenario.
+  try {
+    for (const p of [a, b]) {
+      await api(p, "profiles/me", {
+        name: p === a ? "Aki" : "Ryo",
+        years: 6,
+        level: "7",
+        listed: true,
+      });
+      await go(p, p === a ? "play" : "players", ".hit-editor summary");
+      await click(p, ".hit-editor summary");
+      const f = p.locator(".hit-editor form");
+      await f.locator("[name=area]").fill(p === a ? area : partnerArea);
+      await f.locator("[name=audience]").selectOption("all");
+      if (p === a) await f.locator("[name=repeat]").selectOption(day);
+      else await f.locator("[name=date]").fill(date);
+      await f.locator("[name=alerts]").check();
+      if (p === a) {
+        await p.fill("#filters [name=area]", "No matching venue");
+        await click(p, "#filters button.primary");
+        assert.equal(await f.locator("[name=area]").inputValue(), area);
+      }
+      await submit(p, ".hit-editor .primary", "/profiles/discovery");
+      await visible(p, '.hit-alerts a[href="#live/' + game.id + '"]');
+      await layout(p, lang);
     }
-    await submit(p, ".hit-editor .primary", "/profiles/discovery");
-    await visible(p, '.hit-alerts a[href="#live/' + game.id + '"]');
-    await layout(p, lang);
+    await submit(b, "[data-hit=invite]", "/profiles/discovery");
+    await visible(b, "[data-hit=cancel]");
+    await go(a, "players", "[data-hit=accept]");
+    await submit(a, "[data-hit=accept]", "/profiles/discovery");
+    await visible(a, "[data-hit=cancel]");
+    assert.equal(
+      (await api(b, "profiles/discovery")).inbox[0].status,
+      "accepted",
+    );
+    await submit(a, "[data-hit=off]", "/profiles/discovery");
+    await visible(a, ".hit-editor summary");
+    assert.equal((await api(b, "profiles/discovery")).inbox.length, 0);
+    assert.equal((await api(a, "profiles/discovery")).games.length, 0);
+  } finally {
+    await Promise.all([
+      api(viewer, "games/" + game.id + "/cancel", {}),
+      ...[a,b].map(p => api(p, "profiles/discovery", { action: "off" })),
+    ]);
   }
-  await submit(b, "[data-hit=invite]", "/profiles/discovery");
-  await visible(b, "[data-hit=cancel]");
-  await go(a, "players", "[data-hit=accept]");
-  await submit(a, "[data-hit=accept]", "/profiles/discovery");
-  await visible(a, "[data-hit=cancel]");
-  assert.equal(
-    (await api(b, "profiles/discovery")).inbox[0].status,
-    "accepted",
-  );
-  await submit(a, "[data-hit=off]", "/profiles/discovery");
-  await visible(a, ".hit-editor summary");
-  assert.equal((await api(b, "profiles/discovery")).inbox.length, 0);
-  assert.equal((await api(a, "profiles/discovery")).games.length, 0);
-  await api(b, "profiles/discovery", { action: "off" });
-  await api(viewer, "games/" + game.id + "/cancel", {});
   check();
 }
 
@@ -244,6 +251,33 @@ export async function runScannerFlow(options) {
       document.querySelector("#own-player").getBoundingClientRect().top);
     assert(distance<760,"Video and save should fit together, distance "+distance);
   }
+  // Forehand comparison works offline even without a pose model.
+  await click(p,"[data-mode=forehand]");
+  const mark = async (at,kind)=>{
+    await p.locator("#own-player").evaluate(async (video,t)=>{
+      video.pause();
+      await new Promise(resolve=>{
+        video.addEventListener("seeked",resolve,{once:true});
+        video.currentTime=t;
+      });
+    },at);
+    await click(p,"[data-fh="+kind+"]");
+  };
+  await mark(2,"inside");
+  await mark(2.1,"net");
+  assert.equal(await p.locator("[data-fh=compare]").count(),0);
+  await mark(4,"net");
+  await click(p,"[data-fh=compare]");
+  await visible(p,".fh-pair");
+  assert.equal(await p.locator(".fh-note").count(),0,"Doubles must use replay only");
+  assert.equal(await p.locator(".fh-pair canvas").count(),2);
+  await click(p,"[data-fh=phase9]");
+  await click(p,"[data-fh=after]");
+  assert.equal(await p.inputValue(".fh-result input[type=range]"),"-5");
+  await layout(p,options.lang);
+  await click(p,"[data-fh=remove-miss]");
+  assert.equal(await p.locator(".fh-pair canvas").count(),0);
+  await click(p,"[data-mode=rallies]");
   await click(p,"[data-rally=check]");
   const selectedClip = await p.inputValue(".rally-clip");
   await click(p,"[data-rally=play]");
@@ -322,6 +356,12 @@ export async function runScannerFlow(options) {
   await click(p,".share-trim summary");
   await p.fill(".share-trim [name=from]","1");
   await p.fill(".share-trim [name=to]","3");
+  const aspect=await p.locator("#own-player").evaluate(v=>v.videoWidth/v.videoHeight);
+  if(options.mobile){
+    await p.selectOption(".share-trim [name=crop]","bottom");
+    await visible(p,".crop-preview canvas");
+    await layout(p,options.lang);
+  }
   await click(p,".clip-create");
   await p.waitForSelector("#share-box a[download], .share-trim [data-error]");
   assert.equal(await p.locator("#share-box a[download]").count(),1,
@@ -346,6 +386,8 @@ export async function runScannerFlow(options) {
   await viewer.waitForFunction(()=>Number.isFinite(document.querySelector("#own-player").duration));
   const seconds = await viewer.locator("#own-player").evaluate(v=>v.duration);
   assert(seconds>1 && seconds<3);
+  const exported=await viewer.locator("#own-player").evaluate(v=>v.videoWidth/v.videoHeight);
+  assert(Math.abs(exported-aspect*(options.mobile?2:1))<.08);
   await click(p,"[data-studio=revoke]");
   await visible(p,"#publish-recording");
   await p.waitForSelector("[data-studio=revoke]",{state:"detached"});

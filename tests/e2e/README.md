@@ -22,8 +22,10 @@ node scripts/player-e2e.mjs chromium webkit
 
 Use `chrome` for installed Chrome or `chromium` for Playwright Chromium. With no arguments the runner uses Chromium. Set `E2E_PORT` to the assigned unused loopback preview port, default 43224 in Testing. The runner starts its own copy of the existing preview with fresh temporary SQLite and media storage. It will fail if the port is occupied. It stops the preview and removes that run's temporary directory on normal exit or test failure. It never needs hosted credentials.
 
-Each engine runs seven journeys with Japanese and English at 375 × 812 touch and 1440 × 900 desktop, Tokyo time. Each journey gets fresh browser contexts. Only the test clients simulate signed-in accounts. Browser routing blocks off-origin traffic including model downloads. No invitation, calendar or LINE action needs external delivery. The video is a bundled animated point.
+Each engine runs the selected journeys with Japanese and English at 375 × 812 touch and 1440 × 900 desktop, Tokyo time. Each journey gets fresh browser contexts. Only the test clients simulate signed-in accounts. Browser routing blocks off-origin traffic including model downloads. No invitation, calendar or LINE action needs external delivery. The video is a bundled animated point.
 
+- `E2E_FLOW=team` follows an accepted team member from Share to game creation, invite preview, draft isolation and delivery on Home and Share.
+- `E2E_FLOW=social` checks level-matched friend requests, journal privacy at preview and publish, profile access, reactions, team membership and revocation across two accounts and a guest.
 - `E2E_FLOW=connected` follows the home page choices, court directory, host reservation, public spare, guest booking, calendar privacy, withdrawal, revocation and repeat form.
 - `E2E_FLOW=venue,places` checks location suggestions in both languages, overlapping and mixed location searches, guest saves, account changes and cross-device saved searches with level ranges, custom hours and different days. It also checks that changing language keeps edits and that a saved search leaves the current date and format intact.
 - `E2E_FLOW=alerts` checks explicit opt-in, new matching posts, filtering, opening a game, cross-device read state, editing a saved search and opting out.
